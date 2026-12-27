@@ -17,8 +17,17 @@ async function ensureOffscreen() {
 }
 
 async function toOffscreen(msg) {
+  const payload = Object.assign({ target: 'offscreen' }, msg);
   await ensureOffscreen();
-  return chrome.runtime.sendMessage(Object.assign({ target: 'offscreen' }, msg));
+  try {
+    return await chrome.runtime.sendMessage(payload);
+  } catch (err) {
+    if (String(err && err.message || err).includes('Receiving end')) {
+      await ensureOffscreen();
+      return chrome.runtime.sendMessage(payload);
+    }
+    throw err;
+  }
 }
 
 /* ---------------- 劍橋字典查詢（含快取與詞尾還原備援） ---------------- */
@@ -488,7 +497,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     switch (msg.type) {
       case 'dict': return lookupDict(msg.word);
       case 'translate': return { text: await translate(msg.text) };
-      case 'play': await toOffscreen({ type: 'play', url: msg.url }); return { ok: true };
+      case 'play': return toOffscreen({ type: 'play', url: msg.url });
       case 'vocabSave': return vocabSave(msg.word, msg.patch || {});
       case 'vocabAddExample': return vocabAddExample(msg.word, msg.example);
       case 'vocabBatchLevel': return vocabBatchLevel(msg.words, msg.level, msg.extra);

@@ -19,10 +19,23 @@ async function fetchCambridge(word, lang) {
   return { word, url: res.url, entries };
 }
 
-function play(url) {
+async function play(url) {
+  if (!url) throw new Error('No audio URL');
   try { if (audio) audio.pause(); } catch (e) {}
   audio = new Audio(url);
-  audio.play().catch((e) => console.warn('CamKuma audio failed', e));
+  try {
+    await audio.play();
+    return { ok: true };
+  } catch (firstErr) {
+    const res = await fetch(url, { credentials: 'omit' });
+    if (!res.ok) throw firstErr;
+    const blobUrl = URL.createObjectURL(await res.blob());
+    try { if (audio) audio.pause(); } catch (e) {}
+    audio = new Audio(blobUrl);
+    audio.onended = () => URL.revokeObjectURL(blobUrl);
+    await audio.play();
+    return { ok: true, blob: true };
+  }
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -32,7 +45,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   if (msg.type === 'play') {
-    play(msg.url);
-    sendResponse({ ok: true });
+    play(msg.url).then(sendResponse, (e) => sendResponse({ error: String(e && e.message || e) }));
+    return true;
   }
 });

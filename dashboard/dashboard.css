@@ -116,5 +116,8 @@ code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 12p
 .rv-sum-lv .lvbtn { padding: 2px 7px; font-size: 11px; }
 .rv-acc-bar { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .rv-acc-bar button.on { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+.rv-big-spk { transition: transform .12s ease, background-color .15s ease; }
+.rv-big-spk:active, .rv-big-spk.playing { transform: scale(.97); background: #dbeafe; border-color: #3b82f6; }
+.rv-audio-status { min-height: 18px; margin: 4px 0 6px; color: #1d4ed8; font-weight: 500; }
 @media (max-width: 640px) { .rv-mc-grid { grid-template-columns: 1fr; } }
 

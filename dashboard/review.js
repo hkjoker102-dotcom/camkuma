@@ -431,12 +431,14 @@
       }
       const first = item.dict && item.dict.entries && item.dict.entries[0];
       if (first) {
-        const uk = item.dict.entries.find((x) => x.uk && (x.uk.audio || x.uk.ipa))?.uk;
-        const us = item.dict.entries.find((x) => x.us && (x.us.audio || x.us.ipa))?.us;
-        item.ukAudio = (uk && uk.audio) || '';
-        item.usAudio = (us && us.audio) || '';
-        item.ukIpa = (uk && uk.ipa) || '';
-        item.usIpa = (us && us.ipa) || '';
+        const ukAudio = item.dict.entries.find((x) => x.uk && x.uk.audio)?.uk?.audio || '';
+        const usAudio = item.dict.entries.find((x) => x.us && x.us.audio)?.us?.audio || '';
+        const ukIpa = item.dict.entries.find((x) => x.uk && x.uk.ipa)?.uk?.ipa || '';
+        const usIpa = item.dict.entries.find((x) => x.us && x.us.ipa)?.us?.ipa || '';
+        item.ukAudio = ukAudio;
+        item.usAudio = usAudio;
+        item.ukIpa = ukIpa;
+        item.usIpa = usIpa;
         item.pos = item.pos || (item.entry && item.entry.pos) || first.pos || '';
         const s0 = first.senses && first.senses[0];
         if (s0) {
@@ -475,13 +477,103 @@
     return a === 'uk' ? (item.ukIpa || item.usIpa || item.ipa) : (item.usIpa || item.ukIpa || item.ipa);
   }
 
-  function playItemAudio(item, acc) {
-    const url = audioFor(item, acc);
-    if (url) {
-      send({ type: 'play', url });
-      return true;
+  let rvAudio = null;
+  let rvBlobUrl = '';
+  let rvStatusEl = null;
+  let playGen = 0;
+
+  function cleanupBlob() {
+    if (rvBlobUrl) {
+      try { URL.revokeObjectURL(rvBlobUrl); } catch (e) {}
+      rvBlobUrl = '';
     }
+  }
+
+  function speakTts(word, acc) {
+    try {
+      if (typeof window.speechSynthesis === 'undefined' || !word) return false;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(word);
+      u.lang = acc === 'uk' ? 'en-GB' : 'en-US';
+      u.rate = 0.92;
+      window.speechSynthesis.speak(u);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async function tryPlayAudioUrl(url, gen) {
+    if (!url) return false;
+    try {
+      if (!rvAudio) rvAudio = new Audio();
+      rvAudio.pause();
+      cleanupBlob();
+      rvAudio.src = url;
+      rvAudio.currentTime = 0;
+      await rvAudio.play();
+      return gen === playGen;
+    } catch (e1) {
+      if (gen !== playGen || (e1 && e1.name === 'AbortError')) return false;
+      try {
+        const res = await fetch(url, { credentials: 'omit' });
+        if (gen !== playGen) return false;
+        if (res.ok) {
+          const blob = await res.blob();
+          if (gen !== playGen) return false;
+          rvBlobUrl = URL.createObjectURL(blob);
+          if (!rvAudio) rvAudio = new Audio();
+          rvAudio.pause();
+          rvAudio.src = rvBlobUrl;
+          rvAudio.currentTime = 0;
+          await rvAudio.play();
+          return gen === playGen;
+        }
+      } catch (e2) {}
+    }
+    if (gen !== playGen) return false;
+    try {
+      const res = await send({ type: 'play', url });
+      if (res && res.ok && !res.error) return true;
+    } catch (e3) {}
     return false;
+  }
+
+  async function playItemAudio(item, acc, statusNode) {
+    if (!item) return false;
+    const gen = ++playGen;
+    const targetAcc = acc || settings.accent || 'us';
+    const url = audioFor(item, targetAcc);
+    const box = statusNode || rvStatusEl;
+    const accName = targetAcc === 'uk' ? '英式 (UK)' : '美式 (US)';
+    if (box) {
+      box.hidden = false;
+      box.textContent = url ? `🔊 正在播放劍橋${accName}發音…` : `🔊 正在以系統語音朗讀 (${accName})…`;
+    }
+    let ok = false;
+    let modeUsed = '';
+    if (url) {
+      ok = await tryPlayAudioUrl(url, gen);
+      if (gen !== playGen) return false;
+      if (ok) modeUsed = 'cambridge';
+    }
+    if (!ok) {
+      if (speakTts(item.word, targetAcc)) {
+        ok = true;
+        modeUsed = 'tts';
+      }
+    }
+    item._playCount = (item._playCount || 0) + (ok ? 1 : 0);
+    if (box && gen === playGen) {
+      box.dataset.played = String(Number(box.dataset.played || 0) + (ok ? 1 : 0));
+      box.dataset.lastMode = modeUsed || 'none';
+      box.textContent = modeUsed === 'cambridge'
+        ? `🔊 已播放劍橋${accName}發音`
+        : (modeUsed === 'tts'
+          ? `🔊 無劍橋音檔或無法連線，已改用瀏覽器語音朗讀 (${accName})`
+          : `⚠️ 無法播放發音（可點擊「💡 提示音標／中文」查看單字資訊）`);
+    }
+    return ok;
   }
 
   function chooseModeForItem(item, chosenMode) {
@@ -629,6 +721,7 @@
     const modeNames = { flash: '🃏 閃卡回想', mc: '🎯 四選一釋義', listen: '🎧 聽力拼寫', cloze: '✍️ 例句填空' };
     $('#rvModeBadge').textContent = modeNames[qMode] || qMode;
 
+    rvStatusEl = null;
     area.replaceChildren();
     if (qMode === 'flash') renderFlashCard(area, item);
     else if (qMode === 'mc') renderMcCard(area, item);
@@ -775,16 +868,41 @@
   }
 
   function renderListenCard(area, item) {
-    $('#rvKeyHint').textContent = '快捷鍵：Enter 送出／下一題 · 點擊 🔊 重播劍橋發音';
+    $('#rvKeyHint').textContent = '快捷鍵：Enter 送出／下一題 · Alt+R 重播發音';
     const card = h('div', { class: 'rv-card' });
+    const mainAcc = settings.accent === 'uk' ? 'uk' : 'us';
+    const altAcc = mainAcc === 'uk' ? 'us' : 'uk';
     const hasAudio = !!audioFor(item);
+    const statusEl = h('div', { id: 'rvListenStatus', class: 'rv-audio-status small' });
+    rvStatusEl = statusEl;
     const hintEl = h('div', { class: 'muted', style: 'margin:6px 0;', hidden: hasAudio },
-      `${ipaFor(item) ? '/' + ipaFor(item) + '/ · ' : ''}${item.trans || ''}${hasAudio ? '' : '（無音檔，已自動顯示提示）'}`);
-    const input = h('input', { type: 'text', class: 'rv-input', placeholder: '請聽劍橋發音後輸入完整英文單字…', autocomplete: 'off', spellcheck: 'false' });
+      `${ipaFor(item) ? '/' + ipaFor(item) + '/ · ' : ''}${item.trans || ''}${hasAudio ? '' : '（無劍橋音檔，改用系統語音）'}`);
+    const input = h('input', { type: 'text', class: 'rv-input', placeholder: '請聽發音後輸入完整英文單字…', autocomplete: 'off', spellcheck: 'false' });
     const submitBtn = h('button', { type: 'button', class: 'primary', onclick: check }, '送出檢查');
     const hintBtn = h('button', { type: 'button', onclick: () => { hintEl.hidden = !hintEl.hidden; } }, '💡 提示音標／中文');
     const fb = h('div', { class: 'rv-feedback', hidden: true });
     const nextBtn = h('button', { type: 'button', class: 'primary', hidden: true, onclick: advanceCard }, '下一題 (Enter)');
+
+    const playBtn = h('button', {
+      type: 'button',
+      id: 'rvListenPlay',
+      class: 'rv-big-spk',
+      onclick: () => {
+        playBtn.classList.add('playing');
+        setTimeout(() => playBtn.classList.remove('playing'), 350);
+        playItemAudio(item, mainAcc, statusEl);
+      }
+    }, `🔊 播放${mainAcc === 'uk' ? '英式 (UK)' : '美式 (US)'}發音`);
+
+    const altBtn = h('button', {
+      type: 'button',
+      id: 'rvListenAlt',
+      onclick: () => {
+        altBtn.classList.add('playing');
+        setTimeout(() => altBtn.classList.remove('playing'), 350);
+        playItemAudio(item, altAcc, statusEl);
+      }
+    }, altAcc === 'uk' ? '改聽 UK' : '改聽 US');
 
     async function check() {
       if (session.answered) return advanceCard();
@@ -813,9 +931,8 @@
       h('div', { class: 'rv-meta-line' },
         h('span', { class: 'rv-pill' }, levelLabel(item.level)),
         item.page ? h('span', { class: 'rv-pill' }, `第 ${item.page} 頁`) : null),
-      h('div', { class: 'row', style: 'justify-content:center;gap:10px;margin:10px 0;' },
-        h('button', { type: 'button', class: 'rv-big-spk', onclick: () => playItemAudio(item) }, `🔊 播放${settings.accent === 'uk' ? '英式 (UK)' : '美式 (US)'}發音`),
-        h('button', { type: 'button', onclick: () => playItemAudio(item, settings.accent === 'uk' ? 'us' : 'uk') }, settings.accent === 'uk' ? '改聽 US' : '改聽 UK')),
+      h('div', { class: 'row', style: 'justify-content:center;gap:10px;margin:10px 0;' }, playBtn, altBtn),
+      statusEl,
       hintEl,
       h('div', { class: 'row', style: 'justify-content:center;margin-top:12px;' }, input),
       h('div', { class: 'rv-actions', style: 'margin-top:12px;' }, hintBtn, submitBtn, nextBtn),
@@ -823,7 +940,11 @@
     );
     area.append(card);
     setTimeout(() => input.focus(), 20);
-    if (settings.autoPlay && hasAudio) playItemAudio(item);
+    // 出題時自動播放一次單字發音（不受一般頁面自動發音開關限制）
+    if (!item._listenAutoPlayed) {
+      item._listenAutoPlayed = true;
+      playItemAudio(item, mainAcc, statusEl);
+    }
   }
 
   function renderClozeCard(area, item) {
@@ -1054,6 +1175,11 @@
       if (!tabOn || !session || $('#rvStage').hidden) return;
       const item = session.items[session.index];
       if (!item) return;
+      if (e.altKey && (e.key === 'r' || e.key === 'R')) {
+        e.preventDefault();
+        playItemAudio(item);
+        return;
+      }
       const t = e.target;
       const inInput = t instanceof Element && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
       if (inInput) return;

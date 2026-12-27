@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CamKuma – 劍橋發音閱讀助手",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "點選網頁、PDF 或 YouTube 字幕中的單字，自動藍黃標示生熟字，即時顯示劍橋字典發音與釋義、AI 句子解析、LingQ 式複習練習與多裝置同步。",
   "icons": {
     "16": "icons/icon16.png",

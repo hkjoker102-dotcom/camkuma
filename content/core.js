@@ -675,7 +675,10 @@
         }, srcFields(srcCtx));
         const e = await send({ type: 'vocabSave', word: key, patch: Object.assign({ level }, extra) });
         if (e && !e.error) { vocab[key] = e; scheduleHighlight(true); }
-        renderCard(view, view.dict);
+        if (my === token) {
+          if (settings.autoHideOnLevel !== false) closeCard();
+          else renderCard(view, view.dict);
+        }
       }
     };
     currentCardView = view;
