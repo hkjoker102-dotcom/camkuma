@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CamKuma PDF</title>
+  <link rel="stylesheet" href="../lib/pdfjs/pdf_viewer.css">
+  <link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+  <header id="toolbar">
+    <div class="grp">
+      <a class="logo" id="home" title="開啟 CamKuma 控制台（書庫 / 單字本）" href="#">🐻 CamKuma</a>
+      <span id="title" class="title">載入中…</span>
+    </div>
+    <div class="grp">
+      <button id="prev" title="上一頁">◀</button>
+      <input id="page" type="number" min="1" value="1"><span id="pages">/ –</span>
+      <button id="next" title="下一頁">▶</button>
+    </div>
+    <div class="grp">
+      <button id="zoomOut" title="縮小">−</button>
+      <span id="zoomLabel">100%</span>
+      <button id="zoomIn" title="放大">＋</button>
+      <button id="fit" title="符合寬度">符合寬度</button>
+    </div>
+    <div class="grp">
+      <button id="save" hidden title="把這份 PDF 存進 CamKuma 書庫">存入書庫</button>
+      <label class="btn" title="匯入本機 PDF"><input id="file" type="file" accept="application/pdf,.pdf" hidden>匯入 PDF</label>
+      <a id="native" class="btn" hidden title="改用 Chrome 內建 PDF 檢視器開啟（無法查字）">Chrome 原生檢視</a>
+    </div>
+  </header>
+  <div id="notice" hidden></div>
+  <main id="viewer" tabindex="0"><div id="pages-box"></div></main>
+  <div id="drop" hidden>放開以匯入 PDF</div>
+
+  <script src="../lib/common.js"></script>
+  <script src="../lib/pdfdb.js"></script>
+  <script src="../content/core.js"></script>
+  <script type="module" src="viewer.js"></script>
+</body>
+</html>

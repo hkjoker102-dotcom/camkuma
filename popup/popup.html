@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <h1>🐻 CamKuma</h1>
+  <label class="sw"><input type="checkbox" id="enabled"> 啟用點擊查字</label>
+  <label class="sw"><input type="checkbox" id="site"> 在此網站啟用 <span id="host" class="muted"></span></label>
+  <label class="sw"><input type="checkbox" id="autoPlay"> 自動播放劍橋發音</label>
+  <div class="btns">
+    <button id="import" class="primary">匯入 PDF</button>
+    <button id="vocab">單字本 <span id="count" class="badge">0</span></button>
+    <button id="settings">設定</button>
+  </div>
+  <p class="muted small">點一下單字即可查詢；Alt+點擊可查連結上的字。</p>
+  <script src="../lib/common.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

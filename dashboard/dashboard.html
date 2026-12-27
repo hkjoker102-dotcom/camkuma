@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CamKuma 控制台</title>
+  <link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+  <header>
+    <h1>🐻 CamKuma</h1>
+    <nav>
+      <button data-tab="library" class="on">PDF 書庫</button>
+      <button data-tab="vocab">單字本 <span id="vcount" class="badge">0</span></button>
+      <button data-tab="settings">設定</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- 書庫 -->
+    <section id="library" class="tab on">
+      <div class="drop" id="dropzone">
+        <p><b>匯入 PDF</b></p>
+        <p class="muted">把 PDF 拖曳到這裡，或</p>
+        <label class="primary"><input id="pdfInput" type="file" accept="application/pdf,.pdf" multiple hidden>選擇檔案</label>
+        <p class="muted small">檔案只會存放在你這台瀏覽器的 IndexedDB，不會上傳到任何地方。</p>
+      </div>
+      <div id="pdfList" class="cards"></div>
+      <p id="pdfEmpty" class="muted center">書庫目前是空的。</p>
+      <p class="muted small center">提示：用 Chrome 直接開啟網路上或本機的 PDF 時，CamKuma 會自動改用它的閱讀器，在 PDF 內點字就能查詢。</p>
+    </section>
+
+    <!-- 單字本 -->
+    <section id="vocab" class="tab">
+      <div class="bar">
+        <input id="q" type="search" placeholder="搜尋單字、釋義、筆記…">
+        <select id="lvFilter">
+          <option value="0">全部等級</option>
+          <option value="1">1 新字</option><option value="2">2</option><option value="3">3</option>
+          <option value="4">4</option><option value="5">✓ 已學會</option>
+        </select>
+        <select id="sort">
+          <option value="added">最近加入</option>
+          <option value="alpha">字母順序</option>
+          <option value="level">等級</option>
+        </select>
+        <span class="spacer"></span>
+        <button id="exportCsv">匯出 CSV</button>
+        <button id="exportAnki">匯出 Anki (TSV)</button>
+        <button id="exportJson">備份 JSON</button>
+        <label class="btn"><input id="importJson" type="file" accept=".json,application/json" hidden>還原 JSON</label>
+      </div>
+      <table>
+        <thead><tr><th>單字</th><th>音標</th><th>中文釋義</th><th>例句</th><th>等級</th><th></th></tr></thead>
+        <tbody id="vbody"></tbody>
+      </table>
+      <p id="vmore" class="muted center" hidden></p>
+    </section>
+
+    <!-- 設定 -->
+    <section id="settings" class="tab">
+      <form id="form">
+        <label class="sw"><input type="checkbox" name="enabled"> 啟用點擊查字（全域）</label>
+        <label class="sw"><input type="checkbox" name="autoPlay"> 點字後自動播放劍橋發音</label>
+        <label>偏好口音
+          <select name="accent"><option value="us">美式 US</option><option value="uk">英式 UK</option></select>
+        </label>
+        <label>劍橋雙語字典
+          <select name="dictLang"><option value="traditional">英漢（繁體）</option><option value="simplified">英漢（簡體）</option></select>
+        </label>
+        <label>句子翻譯語言
+          <select name="transLang">
+            <option value="zh-TW">繁體中文</option><option value="zh-CN">簡體中文</option>
+            <option value="ja">日本語</option><option value="ko">한국어</option><option value="en">English</option>
+          </select>
+        </label>
+        <label class="sw"><input type="checkbox" name="autoAdd"> 點字時自動加入單字本</label>
+        <label class="sw"><input type="checkbox" name="highlight"> 在頁面與 PDF 上標示單字本中的生字</label>
+        <label class="sw"><input type="checkbox" name="autoOpenPdf"> 用 Chrome 開啟 PDF 時，自動改用 CamKuma 閱讀器</label>
+        <label>停用的網站（每行一個網域）
+          <textarea name="disabledHosts" rows="4" placeholder="example.com"></textarea>
+        </label>
+        <div class="row">
+          <button type="button" id="clearCache">清除劍橋字典快取</button>
+          <span id="saved" class="muted"></span>
+        </div>
+      </form>
+      <div class="help">
+        <h3>使用方式</h3>
+        <ul>
+          <li>在任何網頁或 PDF 上<b>點一下單字</b>：顯示劍橋字典的發音（英/美）、音標、釋義，並自動播放發音。</li>
+          <li><b>拖曳選取</b>一句話：顯示翻譯。<b>Alt + 點擊</b>：連結或按鈕上的文字也能查。</li>
+          <li>被標示的字：藍色＝新字，黃色＝學習中；標為 ✓ 後不再標示。</li>
+          <li>讀取本機 PDF 需在 chrome://extensions 開啟「允許存取檔案網址」；或直接用「匯入 PDF」。</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <script src="../lib/common.js"></script>
+  <script src="../lib/pdfdb.js"></script>
+  <script src="dashboard.js"></script>
+</body>
+</html>
