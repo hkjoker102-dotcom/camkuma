@@ -36,7 +36,8 @@
       <div class="bar">
         <input id="q" type="search" placeholder="搜尋單字、釋義、筆記、例句…">
         <select id="lvFilter">
-          <option value="0">全部等級</option>
+          <option value="all">全部等級</option>
+          <option value="0">⊘ 忽略</option>
           <option value="1">1 新字</option><option value="2">2 認識一點</option><option value="3">3 熟悉</option>
           <option value="4">4 快學會了</option><option value="5">✓ 已學會</option>
         </select>
@@ -144,8 +145,8 @@
           <label class="sw"><input type="checkbox" name="autoOpenPdf"> 用 Chrome 開啟 PDF 時，自動改用 CamKuma 閱讀器</label>
 
           <div class="grid3">
-            <label>偏好口音
-              <select name="accent"><option value="us">美式 US</option><option value="uk">英式 UK</option></select>
+            <label>預設英文口音
+              <select name="accent"><option value="us">美式英語 (US)</option><option value="uk">英式英語 (UK)</option></select>
             </label>
             <label>劍橋雙語字典
               <select name="dictLang"><option value="traditional">英漢（繁體）</option><option value="simplified">英漢（簡體）</option></select>

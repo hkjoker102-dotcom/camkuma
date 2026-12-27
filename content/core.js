@@ -26,6 +26,8 @@
   let token = 0;
   let host = null, shadow = null, card = null, explodeModal = null, aiModal = null, floatBar = null, toastEl = null;
   let openedAt = 0;
+  let currentCardView = null;      // 目前開啟中的單字卡視圖
+  let hoveredExplodeItem = null;   // 單詞爆炸視窗內滑鼠所在的單字卡
   let lastHovered = null;          // { clientX, clientY } 給 Alt+E 單詞爆炸使用
   let currentBlueWords = new Set();// 目前頁面上標為藍色的未知單字（供一鍵已讀）
   let videoPauseHook = null;       // YouTube 字幕自動暫停鉤子
@@ -281,15 +283,43 @@
     if (card && !insideOurUi(e)) closeCard();
   }, true);
 
+  function parseLevelShortcut(e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return null;
+    if (e.key === '`' || e.code === 'Backquote') return 0;
+    if (/^[1-5]$/.test(e.key)) return +e.key;
+    const m = /^(?:Digit|Numpad)([1-5])$/.exec(e.code || '');
+    return m ? +m[1] : null;
+  }
+
   document.addEventListener('keydown', (e) => {
+    const rawTarget = (e.composedPath && e.composedPath()[0]) || e.target;
+    const inInput = rawTarget instanceof Element &&
+      (rawTarget.closest('input,textarea,select,[contenteditable=""],[contenteditable="true"]') || rawTarget.isContentEditable);
+
     if (e.key === 'Escape') {
       if (aiModal) closeAiModal();
       else if (explodeModal) closeExplode();
       else closeCard();
+      return;
     }
     if (e.altKey && (e.key === 'e' || e.key === 'E') && isActive()) {
       e.preventDefault();
       explodeAtCursor();
+      return;
+    }
+    if (inInput || e.isComposing) return;
+
+    const lvKey = parseLevelShortcut(e);
+    if (lvKey !== null && isActive()) {
+      if (card && card.isConnected && currentCardView && typeof currentCardView.setLevel === 'function') {
+        e.preventDefault();
+        e.stopPropagation();
+        currentCardView.setLevel(lvKey);
+      } else if (explodeModal && explodeModal.isConnected && hoveredExplodeItem && typeof hoveredExplodeItem.setLevel === 'function') {
+        e.preventDefault();
+        e.stopPropagation();
+        hoveredExplodeItem.setLevel(lvKey);
+      }
     }
   }, true);
 
@@ -316,8 +346,11 @@
     .pos { color: #6b7385; font-size: 12px; margin-left: 6px; font-weight: 500; }
     .prons { display: flex; gap: 14px; flex-wrap: wrap; margin: 8px 0 4px; }
     .pron { display: flex; align-items: center; gap: 6px; }
-    .region { font-size: 11px; font-weight: 700; color: #fff; background: #1a73e8; border-radius: 4px; padding: 0 5px; }
-    .region.uk { background: #c5221f; }
+    .region { font-size: 11px; font-weight: 700; color: #fff; background: #6b7280; border-radius: 4px; padding: 1px 6px; cursor: pointer; border: 0; }
+    .region.def { background: #1a73e8; box-shadow: 0 0 0 2px rgba(26,115,232,.25); }
+    .region.uk.def { background: #c5221f; box-shadow: 0 0 0 2px rgba(197,34,31,.25); }
+    .region:hover { opacity: .9; }
+    .def-tag { font-size: 10px; color: #1a73e8; font-weight: 700; }
     .ipa { color: #444b5c; font-family: "Lucida Sans Unicode","DejaVu Sans",sans-serif; font-size: 13px; white-space: nowrap; }
     .spk { border: 0; cursor: pointer; width: 26px; height: 26px; border-radius: 50%; background: #e8f0fe; color: #1a73e8; font-size: 13px; display: inline-grid; place-items: center; }
     .spk:hover { background: #d2e3fc; } .spk:disabled { opacity: .35; cursor: default; }
@@ -344,16 +377,18 @@
     .ai-box { margin-top: 8px; padding: 8px 10px; background: #f4f7ff; border: 1px solid #dce6ff; border-radius: 9px; font-size: 13px; }
     .ai-box-h { display: flex; justify-content: space-between; align-items: center; font-weight: 700; color: #1d4ed8; font-size: 12px; margin-bottom: 4px; }
     .ai-out { color: #1e293b; line-height: 1.55; white-space: normal; word-break: break-word; }
-    .levels { display: flex; gap: 6px; margin-top: 10px; align-items: center; }
+    .levels { display: flex; gap: 5px; margin-top: 10px; align-items: center; flex-wrap: wrap; }
     .levels .lbl { font-size: 12px; color: #6b7385; margin-right: 2px; }
-    .lvbtn { width: 32px; height: 28px; border-radius: 8px; border: 1px solid #d5d9e4; background: #fff; cursor: pointer; font-weight: 700; color: #3c4257; }
+    .lvbtn { min-width: 30px; height: 28px; padding: 0 7px; border-radius: 8px; border: 1px solid #d5d9e4; background: #fff; cursor: pointer; font-weight: 700; color: #3c4257; font-size: 12.5px; }
     .lvbtn:hover { background: #f0f2f6; }
     .lvbtn.on { color: #fff; border-color: transparent; }
+    .lvbtn.on[data-l="0"] { background: #64748b; color: #fff; }
     .lvbtn.on[data-l="1"] { background: #eab308; color: #3b2a00; }
     .lvbtn.on[data-l="2"] { background: #facc15; color: #3b2a00; }
     .lvbtn.on[data-l="3"] { background: #fde047; color: #3b2a00; }
     .lvbtn.on[data-l="4"] { background: #fef08a; color: #3b2a00; border: 1px solid #60a5fa; }
     .lvbtn.on[data-l="5"] { background: #22c55e; color: #fff; }
+    .lv-hint { font-size: 11px; color: #8a90a0; margin-top: 4px; }
     .del { margin-left: auto; border: 0; background: none; cursor: pointer; color: #b3261e; font-size: 12px; }
     textarea { width: 100%; margin-top: 8px; min-height: 44px; border: 1px solid #d5d9e4; border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 13px; resize: vertical; }
     .spin { color: #8a90a0; padding: 8px 0; }
@@ -378,16 +413,19 @@
 
     /* 單詞爆炸視窗 */
     .exp-win { width: min(740px, 94vw); max-height: 82vh; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; overflow: hidden; }
-    .exp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
-    .exp-item { border: 1px solid #e3e6ee; border-radius: 10px; padding: 10px; background: #fff; display: flex; flex-direction: column; gap: 4px; }
+    .exp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 10px; }
+    .exp-item { border: 1px solid #e3e6ee; border-radius: 10px; padding: 10px; background: #fff; display: flex; flex-direction: column; gap: 4px; transition: box-shadow .12s; }
+    .exp-item:hover { box-shadow: 0 0 0 2px #93c5fd; }
     .exp-item.u { border-left: 4px solid #60a5fa; background: #f8fbff; }
     .exp-item.y { border-left: 4px solid #facc15; background: #fffdf2; }
     .exp-item.k { border-left: 4px solid #22c55e; opacity: .72; }
+    .exp-item.ig { border-left: 4px solid #94a3b8; opacity: .65; }
     .exp-w { font-weight: 700; font-size: 15px; cursor: pointer; color: #1f2430; }
     .exp-w:hover { color: #1a73e8; text-decoration: underline; }
     .exp-tr { font-size: 12.5px; color: #b3261e; font-weight: 600; }
-    .exp-lv { display: flex; gap: 4px; margin-top: auto; padding-top: 4px; }
-    .exp-lv button { flex: 1; border: 1px solid #d5d9e4; background: #fff; border-radius: 6px; padding: 2px 0; cursor: pointer; font-size: 11px; font-weight: 700; }
+    .exp-lv { display: flex; gap: 3px; margin-top: auto; padding-top: 4px; }
+    .exp-lv button { flex: 1; border: 1px solid #d5d9e4; background: #fff; border-radius: 6px; padding: 2px 3px; cursor: pointer; font-size: 11px; font-weight: 700; }
+    .exp-lv button.on[data-l="0"] { background: #64748b; color: #fff; border-color: transparent; }
     .exp-lv button.on[data-l="1"] { background: #eab308; border-color: transparent; }
     .exp-lv button.on[data-l="2"] { background: #facc15; border-color: transparent; }
     .exp-lv button.on[data-l="3"] { background: #fde047; border-color: transparent; }
@@ -518,10 +556,12 @@
 
   function closeCard() {
     token++;
+    currentCardView = null;
     if (card) { card.remove(); card = null; }
   }
 
   function closeExplode() {
+    hoveredExplodeItem = null;
     if (explodeModal) { explodeModal.remove(); explodeModal = null; }
     clearSentenceHighlight();
   }
@@ -577,7 +617,27 @@
     if (card) card.remove();
     card = h('div', { class: 'card' });
     shadow.append(card);
-    const view = { info, key, text, my, expanded: false, aiNote: '', aiNoteLoading: false };
+    const sent = info.sentence || text;
+    const view = {
+      info, key, text, my, expanded: false, aiNote: '', aiNoteLoading: false,
+      setLevel: async (level) => {
+        if (my !== token) return;
+        const cur = vocab[key];
+        const first = view.dict && view.dict.entries && view.dict.entries[0];
+        const pron = first && (first[settings.accent] || first.us || first.uk);
+        const s0 = first && first.senses && first.senses[0];
+        const extra = cur ? {} : {
+          sentence: sent, src: location.href, title: document.title,
+          ipa: (pron && pron.ipa) || '',
+          trans: s0 ? (s0.trans || s0.def) : '',
+          pos: (first && first.pos) || ''
+        };
+        const e = await send({ type: 'vocabSave', word: key, patch: Object.assign({ level }, extra) });
+        if (e && !e.error) { vocab[key] = e; scheduleHighlight(true); }
+        renderCard(view, view.dict);
+      }
+    };
+    currentCardView = view;
     renderCard(view, null);
     place(info.rect);
 
@@ -699,8 +759,20 @@
         const e = dict.entries.find((x) => x[acc] && (x[acc].audio || x[acc].ipa));
         if (!e) continue;
         const p = e[acc];
+        const isDef = settings.accent === acc;
         pr.append(h('div', { class: 'pron' },
-          h('span', { class: 'region ' + acc }, acc.toUpperCase()),
+          h('button', {
+            class: 'region ' + acc + (isDef ? ' def' : ''),
+            title: isDef ? '目前預設英文口音（點擊重播）' : `設為預設${acc === 'uk' ? '英式 (UK)' : '美式 (US)'}口音並播放`,
+            onclick: async () => {
+              if (!isDef) {
+                settings = await CK.setSettings({ accent: acc });
+                renderCard(view, view.dict);
+                showToast(`預設英文口音：${acc === 'uk' ? '英式 UK' : '美式 US'}`);
+              }
+              if (p.audio) send({ type: 'play', url: p.audio });
+            }
+          }, acc.toUpperCase() + (isDef ? ' ★' : '')),
           p.ipa ? h('span', { class: 'ipa' }, '/' + p.ipa + '/') : null,
           h('button', { class: 'spk', title: '播放劍橋發音', disabled: !p.audio,
             onclick: () => p.audio && send({ type: 'play', url: p.audio }) }, '🔊')));
@@ -796,17 +868,13 @@
       card.append(box);
     }
 
-    // 熟悉度（1-4 黃色 / ✓ 已知不標示）與筆記
+    // 熟悉度（0 忽略 / 1-4 黃色 / 5 ✓ 已知不標示）與快捷鍵提示
     const cur = vocab[key];
     const lv = h('div', { class: 'levels' }, h('span', { class: 'lbl' }, '熟悉度'));
     CK.LEVELS.forEach((L) => lv.append(h('button', {
       class: 'lvbtn' + (cur && cur.level === L.level ? ' on' : ''), 'data-l': L.level, title: L.title,
-      onclick: async () => {
-        const e = await send({ type: 'vocabSave', word: key, patch: Object.assign({ level: L.level },
-          cur ? {} : { sentence: sent, src: location.href, title: document.title }) });
-        if (e && !e.error) { vocab[key] = e; scheduleHighlight(true); }
-        renderCard(view, view.dict);
-      } }, L.label)));
+      onclick: () => view.setLevel(L.level)
+    }, L.label)));
     if (cur) {
       lv.append(h('button', { class: 'del', onclick: async () => {
         await send({ type: 'vocabDelete', word: key });
@@ -816,6 +884,7 @@
       } }, '移除'));
     }
     card.append(lv);
+    card.append(h('div', { class: 'lv-hint' }, '快捷鍵：` 忽略 · 1-4 學習中 · 5 ✓（點擊 UK/US 可設預設口音）'));
 
     if (cur) {
       const ta = h('textarea', { placeholder: '我的筆記…' });
@@ -927,7 +996,7 @@
       if (!key || seen.has(key)) continue;
       seen.add(key);
       const entry = vocab[key];
-      if (entry && entry.level >= 5) continue; // 只炸出未學會的藍字 + 黃字(1-4)
+      if (entry && (entry.level === 0 || entry.level >= 5)) continue; // 只炸出未學會的藍字 + 黃字(1-4)
       out.push({ raw, key, entry });
     }
     return out;
@@ -996,7 +1065,8 @@
             });
           }
         }
-      }, '✓ 本句生詞全設已學會') : null);
+      }, '✓ 本句生詞全設已學會') : null,
+      h('span', { class: 'muted', style: 'font-size:11px;align-self:center;margin-left:auto;' }, '游標移到單字卡可按 ` / 1-5'));
 
     const body = h('div', { class: 'win-body' },
       h('div', { class: 'ai-sent' }, sentence, trBox, actions),
@@ -1013,7 +1083,7 @@
     // 建立單詞卡片並非同步載入劍橋釋義與發音
     const cardEls = items.map((it) => {
       const cur = vocab[it.key];
-      const statusCls = !cur ? 'u' : (cur.level >= 5 ? 'k' : 'y');
+      const statusCls = !cur ? 'u' : (cur.level === 0 ? 'ig' : (cur.level >= 5 ? 'k' : 'y'));
       const ipaEl = h('span', { class: 'ipa' }, cur && cur.ipa ? '/' + cur.ipa + '/' : '');
       const spkBtn = h('button', { class: 'spk', title: '劍橋發音', disabled: true }, '🔊');
       const trEl = h('div', { class: 'exp-tr' }, (cur && cur.trans) || '查詢劍橋中…');
@@ -1027,18 +1097,23 @@
           h('div', { class: 'row', style: 'gap:4px;' }, ipaEl, spkBtn)),
         trEl,
         lvRow);
+      async function setItemLevel(lvVal) {
+        const c = vocab[it.key];
+        const e = await send({ type: 'vocabSave', word: it.key, patch: Object.assign({ level: lvVal }, c ? {} : { sentence, src: location.href, title: document.title }) });
+        if (e && !e.error) { vocab[it.key] = e; scheduleHighlight(true); paintLevels(); }
+      }
       function paintLevels() {
         const c = vocab[it.key];
-        cardEl.className = 'exp-item ' + (!c ? 'u' : (c.level >= 5 ? 'k' : 'y'));
+        cardEl.className = 'exp-item ' + (!c ? 'u' : (c.level === 0 ? 'ig' : (c.level >= 5 ? 'k' : 'y')));
         lvRow.replaceChildren();
         CK.LEVELS.forEach((L) => lvRow.append(h('button', {
           class: (c && c.level === L.level ? 'on' : ''), 'data-l': L.level, title: L.title,
-          onclick: async () => {
-            const e = await send({ type: 'vocabSave', word: it.key, patch: Object.assign({ level: L.level }, c ? {} : { sentence, src: location.href, title: document.title }) });
-            if (e && !e.error) { vocab[it.key] = e; scheduleHighlight(true); paintLevels(); }
-          }
+          onclick: () => setItemLevel(L.level)
         }, L.label)));
       }
+      const itemApi = { setLevel: setItemLevel };
+      cardEl.addEventListener('mouseenter', () => { hoveredExplodeItem = itemApi; });
+      cardEl.addEventListener('mouseleave', () => { if (hoveredExplodeItem === itemApi) hoveredExplodeItem = null; });
       paintLevels();
       grid.append(cardEl);
       return { it, ipaEl, spkBtn, trEl };
@@ -1242,14 +1317,14 @@
     const phrases = [];
     for (const [k, v] of Object.entries(vocab)) {
       if (k.includes(' ')) {
-        if (v.level < 5) phrases.push(k);
+        if (v.level > 0 && v.level < 5) phrases.push(k);
       } else {
         knownMap.set(k, v.level);
       }
     }
 
     // 沒有開啟「未收錄藍字」且生字本內也沒有需要標示的詞時才提早結束
-    const hasLearning = [...knownMap.values()].some((l) => l < 5) || phrases.length > 0;
+    const hasLearning = [...knownMap.values()].some((l) => l > 0 && l < 5) || phrases.length > 0;
     if (!settings.highlightUnknown && !hasLearning) return;
 
     ensureHlStyle();
@@ -1279,7 +1354,7 @@
       const inYtDarkBar = IS_YT && !!p.closest('#camkuma-yt-bar');
       const inUiChrome = settings.highlightSkipUi && !inYtDarkBar && !IS_PDF && !!p.closest(UI_SKIP_SEL);
 
-      // 1. 單字（藍色未收錄 + 黃色熟悉度 1-4）
+      // 1. 單字（藍色未收錄 + 黃色熟悉度 1-4；0 忽略與 5 已學會不標示）
       WORD_RE.lastIndex = 0;
       let m;
       while ((m = WORD_RE.exec(data))) {
@@ -1288,7 +1363,7 @@
         const norm = CK.normalizeWord(raw);
         if (!norm) continue;
         const lv = knownMap.get(norm);
-        if (lv >= 5) continue; // 已學會 ✓ 不標示
+        if (lv === 0 || lv >= 5) continue; // 忽略與已學會 ✓ 不標示
 
         let bucketKey = '';
         if (lv >= 1 && lv <= 4) {

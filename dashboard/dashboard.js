@@ -63,16 +63,16 @@ let shown = 300;
 
 function filtered() {
   const q = $('#q').value.trim().toLowerCase();
-  const lv = +$('#lvFilter').value;
+  const lvVal = $('#lvFilter').value;
   let arr = Object.values(vocab);
-  if (lv) arr = arr.filter((v) => v.level === lv);
+  if (lvVal !== 'all') arr = arr.filter((v) => (v.level ?? 1) === +lvVal);
   if (q) arr = arr.filter((v) => [
     v.word, v.trans, v.note, v.sentence,
     ...(Array.isArray(v.examples) ? v.examples.map((x) => x.sentence + ' ' + x.translation) : [])
   ].some((s) => s && s.toLowerCase().includes(q)));
   const sort = $('#sort').value;
   if (sort === 'alpha') arr.sort((a, b) => a.word.localeCompare(b.word));
-  else if (sort === 'level') arr.sort((a, b) => a.level - b.level || b.added - a.added);
+  else if (sort === 'level') arr.sort((a, b) => (a.level ?? 1) - (b.level ?? 1) || b.added - a.added);
   else arr.sort((a, b) => b.added - a.added);
   return arr;
 }
@@ -83,13 +83,14 @@ function renderVocab() {
   const body = $('#vbody');
   body.replaceChildren();
   for (const v of all.slice(0, shown)) {
+    const curLv = v.level ?? 1;
     const sel = h('select', { onchange: (e) => chrome.runtime.sendMessage({ type: 'vocabSave', word: v.word, patch: { level: +e.target.value } }) },
-      CK.LEVELS.map((L) => h('option', { value: L.level, selected: L.level === v.level ? '' : null }, L.label + ' ' + L.title)));
-    sel.value = v.level;
+      CK.LEVELS.map((L) => h('option', { value: L.level, selected: L.level === curLv ? '' : null }, L.label + ' ' + L.title)));
+    sel.value = String(curLv);
     const savedEx = Array.isArray(v.examples) ? v.examples.slice(0, 2).map((ex) =>
       h('div', { class: 'saved-ex' }, '📌 ', ex.sentence, ex.translation ? h('div', { class: 'muted' }, ex.translation) : null)
     ) : [];
-    body.append(h('tr', { class: 'lv' + v.level },
+    body.append(h('tr', { class: 'lv' + curLv },
       h('td', { class: 'w' }, v.word),
       h('td', { class: 'ipa' }, v.ipa ? '/' + v.ipa + '/' : ''),
       h('td', { class: 'zh' }, v.trans || ''),

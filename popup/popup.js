@@ -2,12 +2,18 @@ const $ = (id) => document.getElementById(id);
 let hostname = '';
 let activeTabId = null;
 
+function paintAccent(acc) {
+  $('accUs').classList.toggle('on', acc !== 'uk');
+  $('accUk').classList.toggle('on', acc === 'uk');
+}
+
 (async () => {
   const s = await CK.getSettings();
   $('enabled').checked = s.enabled;
   $('highlightUnknown').checked = s.highlightUnknown;
   $('autoPlay').checked = s.autoPlay;
   $('ytEnabled').checked = s.ytEnabled;
+  paintAccent(s.accent);
   if (s.syncMode === 'none') $('syncBtn').hidden = true;
 
   try {
@@ -32,6 +38,8 @@ $('enabled').onchange = (e) => CK.setSettings({ enabled: e.target.checked });
 $('highlightUnknown').onchange = (e) => CK.setSettings({ highlightUnknown: e.target.checked });
 $('autoPlay').onchange = (e) => CK.setSettings({ autoPlay: e.target.checked });
 $('ytEnabled').onchange = (e) => CK.setSettings({ ytEnabled: e.target.checked });
+$('accUs').onclick = () => { paintAccent('us'); CK.setSettings({ accent: 'us' }); };
+$('accUk').onclick = () => { paintAccent('uk'); CK.setSettings({ accent: 'uk' }); };
 $('site').onchange = async (e) => {
   const s = await CK.getSettings();
   const set = new Set(s.disabledHosts);

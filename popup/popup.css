@@ -1,8 +1,13 @@
 [hidden] { display: none !important; }
-body { width: 310px; margin: 0; padding: 14px; font: 13.5px/1.5 -apple-system, "Segoe UI", "Noto Sans TC", sans-serif; color: #1f2430; }
+body { width: 318px; margin: 0; padding: 14px; font: 13.5px/1.5 -apple-system, "Segoe UI", "Noto Sans TC", sans-serif; color: #1f2430; }
 .top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 h1 { margin: 0; font-size: 17px; }
 .sw { display: flex; gap: 8px; align-items: center; margin: 5px 0; cursor: pointer; }
+.row-opt { display: flex; align-items: center; justify-content: space-between; margin: 7px 0; font-size: 13px; }
+.seg { display: inline-flex; border: 1px solid #d5d9e4; border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; padding: 3px 9px; font-size: 12px; background: #fff; color: #444b5c; }
+.seg button.on { background: #1a73e8; color: #fff; font-weight: 700; }
+.seg button#accUk.on { background: #c5221f; }
 .btns { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
 button { border: 1px solid #d5d9e4; background: #fff; border-radius: 8px; padding: 5px 10px; cursor: pointer; font: inherit; font-size: 13px; }
 button:hover { background: #f0f2f6; }

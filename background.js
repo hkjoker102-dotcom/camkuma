@@ -110,7 +110,7 @@ function vocabAddExample(word, example) {
 }
 
 function vocabBatchLevel(words, level, extra) {
-  const lv = Number(level) || 5;
+  const lv = Number.isFinite(Number(level)) ? Number(level) : 5;
   return withVocab((vocab, deletedVocab) => {
     const now = Date.now();
     const prev = {};
