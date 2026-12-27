@@ -200,7 +200,7 @@ async function renderPage(p) {
     if (gen !== p.gen) return;
     p.rendered = true;
     p.div.classList.remove('loading');
-    window.__camkuma && window.__camkuma.rehighlight();
+    window.__camkuma && window.__camkuma.rehighlight(true);
   } catch (err) {
     if (err && err.name !== 'RenderingCancelledException') console.warn('render page', p.num, err);
   } finally {
@@ -238,6 +238,8 @@ $('page').addEventListener('change', (e) => gotoPage(+e.target.value));
 $('zoomIn').onclick = () => setScale(scale * 1.15, false);
 $('zoomOut').onclick = () => setScale(scale / 1.15, false);
 $('fit').onclick = () => setScale(fitScale(), true);
+$('markKnown').onclick = () => window.__camkuma && window.__camkuma.markPageBlueKnown();
+$('explodeBtn').onclick = () => window.__camkuma && window.__camkuma.explodeAtCursor();
 window.addEventListener('resize', () => { if (pdf && fitMode) setScale(fitScale(), true); });
 viewerEl.addEventListener('wheel', (e) => {
   if (!e.ctrlKey || !pdf) return;

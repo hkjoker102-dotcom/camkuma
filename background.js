@@ -1,4 +1,4 @@
-importScripts('lib/common.js');
+importScripts('lib/common.js', 'lib/sync.js');
 
 /* ---------------- Offscreen document ---------------- */
 let creatingOffscreen = null;
@@ -21,13 +21,25 @@ async function toOffscreen(msg) {
   return chrome.runtime.sendMessage(Object.assign({ target: 'offscreen' }, msg));
 }
 
-/* ---------------- 劍橋字典查詢（含快取） ---------------- */
+/* ---------------- 劍橋字典查詢（含快取與詞尾還原備援） ---------------- */
 async function lookupDict(word) {
   const s = await CK.getSettings();
-  const key = `d:${s.dictLang}:${word.toLowerCase()}`;
+  const clean = CK.normalizeWord(word);
+  if (!clean) return { notFound: true };
+  const key = `d:${s.dictLang}:${clean}`;
   const cached = (await chrome.storage.local.get(key))[key];
   if (cached) return cached;
-  const data = await toOffscreen({ type: 'cambridge', word, lang: s.dictLang });
+
+  let data = await toOffscreen({ type: 'cambridge', word: clean, lang: s.dictLang });
+  if ((!data || data.notFound) && !clean.includes(' ')) {
+    for (const cand of CK.lemmaCandidates(clean)) {
+      const alt = await toOffscreen({ type: 'cambridge', word: cand, lang: s.dictLang });
+      if (alt && alt.entries && alt.entries.length) {
+        data = Object.assign({}, alt, { queried: clean, lemma: cand });
+        break;
+      }
+    }
+  }
   if (data && data.entries) await chrome.storage.local.set({ [key]: data });
   return data || { error: 'no response' };
 }
@@ -43,13 +55,16 @@ async function translate(text) {
   return (j[0] || []).map((x) => x[0]).join('');
 }
 
-/* ---------------- 生字本（序列化寫入避免多分頁互相覆蓋） ---------------- */
+/* ---------------- 生字本（序列化寫入避免多分頁互相覆蓋，並維護刪除墓碑） ---------------- */
 let vocabQueue = Promise.resolve();
-function withVocab(fn) {
+let autoSyncTimer = null;
+
+function withVocab(fn, options = {}) {
   const p = vocabQueue.then(async () => {
-    const { vocab = {} } = await chrome.storage.local.get('vocab');
-    const result = await fn(vocab);
-    await chrome.storage.local.set({ vocab });
+    const { vocab = {}, deletedVocab = {} } = await chrome.storage.local.get(['vocab', 'deletedVocab']);
+    const result = await fn(vocab, deletedVocab);
+    await chrome.storage.local.set({ vocab, deletedVocab });
+    if (!options.skipAutoSync) scheduleAutoSync();
     return result;
   });
   vocabQueue = p.catch(() => {});
@@ -59,32 +74,359 @@ function withVocab(fn) {
 function vocabSave(word, patch) {
   const key = CK.normalizeWord(word);
   if (!key) return Promise.resolve(null);
-  return withVocab((vocab) => {
+  return withVocab((vocab, deletedVocab) => {
     const now = Date.now();
     const cur = vocab[key] || { word: key, level: 1, added: now };
-    vocab[key] = Object.assign(cur, patch, { updated: now });
+    const nextT = Math.max(now, Number(cur.updated || cur.added || 0) + 1);
+    delete deletedVocab[key];
+    vocab[key] = Object.assign(cur, patch, { word: key, updated: nextT });
     return vocab[key];
+  });
+}
+
+function vocabAddExample(word, example) {
+  const key = CK.normalizeWord(word);
+  if (!key || !example || !example.sentence) return Promise.resolve(null);
+  return withVocab((vocab, deletedVocab) => {
+    const now = Date.now();
+    const cur = vocab[key] || { word: key, level: 1, added: now };
+    const nextT = Math.max(now, Number(cur.updated || cur.added || 0) + 1);
+    delete deletedVocab[key];
+    const list = Array.isArray(cur.examples) ? cur.examples.slice() : [];
+    if (!list.some((x) => x.sentence === example.sentence)) {
+      list.unshift({
+        sentence: example.sentence,
+        translation: example.translation || '',
+        note: example.note || '',
+        src: example.src || '',
+        savedAt: now
+      });
+    }
+    cur.examples = list.slice(0, 30);
+    cur.updated = nextT;
+    vocab[key] = cur;
+    return cur;
+  });
+}
+
+function vocabBatchLevel(words, level, extra) {
+  const lv = Number(level) || 5;
+  return withVocab((vocab, deletedVocab) => {
+    const now = Date.now();
+    const prev = {};
+    let changed = 0;
+    for (const raw of words || []) {
+      const key = CK.normalizeWord(raw);
+      if (!key) continue;
+      prev[key] = vocab[key] ? Object.assign({}, vocab[key]) : null;
+      delete deletedVocab[key];
+      const cur = vocab[key] || { word: key, added: now, src: (extra && extra.src) || '', title: (extra && extra.title) || '' };
+      cur.level = lv;
+      cur.updated = Math.max(now, Number(cur.updated || cur.added || 0) + 1);
+      vocab[key] = cur;
+      changed++;
+    }
+    return { changed, prev };
+  });
+}
+
+function vocabRestoreSnapshot(prevMap) {
+  return withVocab((vocab, deletedVocab) => {
+    const now = Date.now();
+    for (const [k, oldVal] of Object.entries(prevMap || {})) {
+      if (oldVal) {
+        delete deletedVocab[k];
+        vocab[k] = Object.assign({}, oldVal, { updated: now });
+      } else {
+        delete vocab[k];
+        deletedVocab[k] = now;
+      }
+    }
+    return true;
   });
 }
 
 function vocabDelete(word) {
   const key = CK.normalizeWord(word);
-  return withVocab((vocab) => { delete vocab[key]; return true; });
+  return withVocab((vocab, deletedVocab) => {
+    const prevT = (vocab[key] && Number(vocab[key].updated || vocab[key].added)) || 0;
+    delete vocab[key];
+    if (key) deletedVocab[key] = Math.max(Date.now(), prevT + 1);
+    return true;
+  });
 }
 
 function vocabImport(items, overwrite) {
-  return withVocab((vocab) => {
+  return withVocab((vocab, deletedVocab) => {
     let n = 0;
+    const now = Date.now();
     for (const it of items) {
       const key = CK.normalizeWord(it.word);
       if (!key) continue;
       if (vocab[key] && !overwrite) continue;
-      vocab[key] = Object.assign({ level: 1, added: Date.now() }, it, { word: key });
+      delete deletedVocab[key];
+      vocab[key] = Object.assign({ level: 1, added: now, updated: now }, it, { word: key });
       n++;
     }
     return n;
   });
 }
+
+function vocabClear() {
+  return withVocab((vocab, deletedVocab) => {
+    const now = Date.now();
+    for (const k of Object.keys(vocab)) {
+      const prevT = Number(vocab[k].updated || vocab[k].added || 0);
+      deletedVocab[k] = Math.max(now, prevT + 1);
+      delete vocab[k];
+    }
+    return true;
+  });
+}
+
+/* ---------------- AI 解析請求（OpenAI 相容介面，支援串流與非串流） ---------------- */
+function normalizeAiUrl(raw) {
+  const u = String(raw || '').trim();
+  if (!u) return '';
+  if (/\/chat\/completions\/?$/i.test(u)) return u;
+  if (/\/v1\/?$/i.test(u)) return u.replace(/\/+$/, '') + '/chat/completions';
+  return u;
+}
+
+async function runAiRequest({ messages, stream = false, temperature = 0.7, maxTokens = 1200, onDelta }) {
+  const s = await CK.getSettings();
+  const url = normalizeAiUrl(s.aiBaseUrl);
+  if (!url) throw new Error('尚未設定 AI API Base URL');
+  if (!s.aiApiKey && !/localhost|127\.0\.0\.1/.test(url)) {
+    throw new Error('尚未填寫 AI API Key，請至 CamKuma 設定填寫');
+  }
+  const headers = { 'Content-Type': 'application/json' };
+  if (s.aiApiKey) headers['Authorization'] = 'Bearer ' + s.aiApiKey.trim();
+
+  const body = {
+    model: (s.aiModel || 'gpt-4o-mini').trim(),
+    messages,
+    temperature,
+    stream: !!stream
+  };
+  if (maxTokens) body.max_tokens = maxTokens;
+
+  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    let msg = `HTTP ${res.status}`;
+    try {
+      const j = JSON.parse(errText);
+      if (j.error && j.error.message) msg += ': ' + j.error.message;
+      else if (j.message) msg += ': ' + j.message;
+    } catch (e) { if (errText) msg += ': ' + errText.slice(0, 200); }
+    throw new Error(msg);
+  }
+
+  const ctype = (res.headers.get('content-type') || '').toLowerCase();
+  if (!stream || (ctype.includes('application/json') && !ctype.includes('text/event-stream'))) {
+    const data = await res.json();
+    const content = data.choices?.[0]?.message?.content ?? data.choices?.[0]?.text ?? '';
+    if (onDelta && content) onDelta(content);
+    return content;
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  let full = '';
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    const lines = buf.split('\n');
+    buf = lines.pop() || '';
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith('data:')) continue;
+      const payload = trimmed.slice(5).trim();
+      if (!payload || payload === '[DONE]') continue;
+      try {
+        const j = JSON.parse(payload);
+        const delta = j.choices?.[0]?.delta?.content ?? j.choices?.[0]?.message?.content ?? '';
+        if (delta) {
+          full += delta;
+          if (onDelta) onDelta(delta);
+        }
+      } catch (e) {}
+    }
+  }
+  return full;
+}
+
+// 串流長連線：給 content script 做即時 AI 句子解析 & 連續追問
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== 'camkuma-ai') return;
+  let disconnected = false;
+  port.onDisconnect.addListener(() => { disconnected = true; });
+  port.onMessage.addListener(async (msg) => {
+    if (!msg || msg.type !== 'stream') return;
+    try {
+      const full = await runAiRequest({
+        messages: msg.messages,
+        stream: true,
+        temperature: msg.temperature ?? 0.6,
+        maxTokens: msg.maxTokens ?? 1400,
+        onDelta: (delta) => {
+          if (!disconnected) port.postMessage({ id: msg.id, delta });
+        }
+      });
+      if (!disconnected) port.postMessage({ id: msg.id, done: true, full });
+    } catch (err) {
+      if (!disconnected) port.postMessage({ id: msg.id, error: String(err && err.message || err) });
+    }
+  });
+});
+
+/* ---------------- 多裝置同步（WebDAV / 自架伺服器） ---------------- */
+function pickSyncableSettings(s) {
+  const copy = Object.assign({}, s);
+  delete copy.aiApiKey;
+  delete copy.webdavPass;
+  delete copy.syncToken;
+  delete copy.lastSyncAt;
+  delete copy.lastSyncStatus;
+  return copy;
+}
+
+let syncRunning = false;
+async function performSync(action) {
+  if (syncRunning) throw new Error('同步正在進行中，請稍候');
+  syncRunning = true;
+  try {
+    const s = await CK.getSettings();
+    const { vocab = {}, deletedVocab = {} } = await chrome.storage.local.get(['vocab', 'deletedVocab']);
+    let resultMsg = '';
+    let stats = { total: Object.keys(vocab).length };
+
+    if (s.syncMode === 'webdav') {
+      if (action === 'test') {
+        const r = await CamSync.davTest(s);
+        return Object.assign({ ok: true }, r);
+      }
+      if (action === 'backup') {
+        const ts = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 16);
+        const fname = `camkuma-backup-${ts}.json`;
+        await CamSync.davUpload(s, {
+          format: 'camkuma-sync-v1',
+          exportedAt: Date.now(),
+          vocab,
+          deletedVocab
+        }, fname);
+        return { ok: true, message: `已上傳備份檔 ${fname}` };
+      }
+      if (action === 'push') {
+        const payload = {
+          format: 'camkuma-sync-v1',
+          exportedAt: Date.now(),
+          vocab,
+          deletedVocab,
+          settings: s.syncSettings ? pickSyncableSettings(s) : undefined
+        };
+        await CamSync.davUpload(s, payload);
+        resultMsg = `已上傳 ${Object.keys(vocab).length} 個單字至 WebDAV`;
+      } else if (action === 'pullReplace') {
+        const remote = await CamSync.davDownload(s);
+        if (!remote) throw new Error('雲端尚無同步檔案');
+        await withVocab((curVocab, curDel) => {
+          for (const k of Object.keys(curVocab)) delete curVocab[k];
+          for (const k of Object.keys(curDel)) delete curDel[k];
+          Object.assign(curVocab, remote.vocab || {});
+          Object.assign(curDel, remote.deletedVocab || {});
+        }, { skipAutoSync: true });
+        if (s.syncSettings && remote.settings) await CK.setSettings(remote.settings);
+        stats.total = Object.keys(remote.vocab || {}).length;
+        resultMsg = `已從 WebDAV 覆蓋載入 ${stats.total} 個單字`;
+      } else {
+        // merge
+        const remote = await CamSync.davDownload(s);
+        const merged = CamSync.mergeDatasets(
+          vocab, deletedVocab,
+          remote ? remote.vocab : {},
+          remote ? remote.deletedVocab : {}
+        );
+        await withVocab((curVocab, curDel) => {
+          for (const k of Object.keys(curVocab)) delete curVocab[k];
+          for (const k of Object.keys(curDel)) delete curDel[k];
+          Object.assign(curVocab, merged.vocab);
+          Object.assign(curDel, merged.deletedVocab);
+        }, { skipAutoSync: true });
+        const payload = {
+          format: 'camkuma-sync-v1',
+          exportedAt: Date.now(),
+          vocab: merged.vocab,
+          deletedVocab: merged.deletedVocab,
+          settings: s.syncSettings ? pickSyncableSettings(s) : undefined
+        };
+        await CamSync.davUpload(s, payload);
+        stats.total = Object.keys(merged.vocab).length;
+        resultMsg = `已雙向合併並同步 ${stats.total} 個單字`;
+      }
+    } else if (s.syncMode === 'server') {
+      if (action === 'test') {
+        return await CamSync.srvTest(s);
+      }
+      if (action === 'push') {
+        await CamSync.srvPushAll(s, vocab, 'replace');
+        resultMsg = `已上傳 ${Object.keys(vocab).length} 個單字至同步伺服器`;
+      } else if (action === 'pullReplace') {
+        const remote = await CamSync.srvPullAll(s);
+        await withVocab((curVocab, curDel) => {
+          for (const k of Object.keys(curVocab)) delete curVocab[k];
+          for (const k of Object.keys(curDel)) delete curDel[k];
+          Object.assign(curVocab, remote.vocab);
+        }, { skipAutoSync: true });
+        stats.total = Object.keys(remote.vocab).length;
+        resultMsg = `已從伺服器覆蓋載入 ${stats.total} 個單字`;
+      } else {
+        const remote = await CamSync.srvPullAll(s);
+        const merged = CamSync.mergeDatasets(vocab, deletedVocab, remote.vocab, {});
+        await withVocab((curVocab, curDel) => {
+          for (const k of Object.keys(curVocab)) delete curVocab[k];
+          for (const k of Object.keys(curDel)) delete curDel[k];
+          Object.assign(curVocab, merged.vocab);
+          Object.assign(curDel, merged.deletedVocab);
+        }, { skipAutoSync: true });
+        await CamSync.srvPushAll(s, merged.vocab, 'merge');
+        stats.total = Object.keys(merged.vocab).length;
+        resultMsg = `已與伺服器合併同步 ${stats.total} 個單字`;
+      }
+    } else {
+      throw new Error('尚未選擇同步方式（請至設定選擇 WebDAV 或自架伺服器）');
+    }
+
+    await CK.setSettings({ lastSyncAt: Date.now(), lastSyncStatus: resultMsg });
+    return Object.assign({ ok: true, message: resultMsg }, stats);
+  } catch (err) {
+    await CK.setSettings({ lastSyncStatus: '失敗：' + (err && err.message || err) }).catch(() => {});
+    throw err;
+  } finally {
+    syncRunning = false;
+  }
+}
+
+function scheduleAutoSync() {
+  clearTimeout(autoSyncTimer);
+  autoSyncTimer = setTimeout(async () => {
+    const s = await CK.getSettings();
+    if (s.syncAuto && s.syncMode !== 'none') {
+      performSync('merge').catch((e) => console.warn('CamKuma auto sync failed:', e));
+    }
+  }, 6000);
+}
+
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name !== 'camkuma-auto-sync') return;
+  const s = await CK.getSettings();
+  if (s.syncAuto && s.syncMode !== 'none') {
+    performSync('merge').catch(() => {});
+  }
+});
 
 /* ---------------- 訊息路由 ---------------- */
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -95,13 +437,66 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'translate': return { text: await translate(msg.text) };
       case 'play': await toOffscreen({ type: 'play', url: msg.url }); return { ok: true };
       case 'vocabSave': return vocabSave(msg.word, msg.patch || {});
+      case 'vocabAddExample': return vocabAddExample(msg.word, msg.example);
+      case 'vocabBatchLevel': return vocabBatchLevel(msg.words, msg.level, msg.extra);
+      case 'vocabRestoreSnapshot': return vocabRestoreSnapshot(msg.prev);
       case 'vocabDelete': return vocabDelete(msg.word);
       case 'vocabImport': return vocabImport(msg.items || [], !!msg.overwrite);
+      case 'vocabClear': return vocabClear();
       case 'clearDictCache': {
         const all = await chrome.storage.local.get(null);
         const keys = Object.keys(all).filter((k) => k.startsWith('d:'));
         await chrome.storage.local.remove(keys);
         return { removed: keys.length };
+      }
+      case 'aiChat': {
+        const text = await runAiRequest({
+          messages: msg.messages,
+          stream: false,
+          temperature: msg.temperature ?? 0.5,
+          maxTokens: msg.maxTokens ?? 1000
+        });
+        return { text };
+      }
+      case 'aiTest': {
+        const text = await runAiRequest({
+          messages: [{ role: 'user', content: 'Reply with OK only.' }],
+          stream: false,
+          temperature: 0,
+          maxTokens: 20
+        });
+        return { ok: true, reply: text };
+      }
+      case 'syncAction': return performSync(msg.action || 'merge');
+      case 'serverLogin': {
+        const r = await CamSync.srvLogin(msg.serverUrl, msg.username, msg.password);
+        await CK.setSettings({
+          syncMode: 'server',
+          syncServerUrl: msg.serverUrl,
+          syncToken: r.token,
+          syncUsername: r.username
+        });
+        return { ok: true, username: r.username };
+      }
+      case 'serverRegister': {
+        const r = await CamSync.srvRegister(msg.serverUrl, msg.username, msg.email, msg.password);
+        await CK.setSettings({
+          syncMode: 'server',
+          syncServerUrl: msg.serverUrl,
+          syncToken: r.token,
+          syncUsername: r.username
+        });
+        return { ok: true, username: r.username };
+      }
+      case 'openDashboard': {
+        const url = chrome.runtime.getURL('dashboard/dashboard.html') + (msg.hash ? '#' + msg.hash : '');
+        await chrome.tabs.create({ url });
+        return { ok: true };
+      }
+      case 'ytFetchText': {
+        const res = await fetch(msg.url, { credentials: 'include' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return { text: await res.text() };
       }
     }
   };
@@ -110,8 +505,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 /* ---------------- 以 CamKuma 閱讀器開啟 PDF ---------------- */
-// 為什麼要這樣做：Chrome 內建 PDF 檢視器是獨立的外掛頁面，內容腳本無法讀取其中的文字，
-// 因此把 PDF 導向我們用 pdf.js 做的閱讀器，才能在 PDF 裡點字查詢。
 const NATIVE_FLAG = 'camkuma=native';
 const PDF_URL_RE = /^(?:https?|file|ftp):\/\/[^#?]*\.pdf(?:[?#]|$)/i;
 const bypass = new Set();
@@ -137,7 +530,6 @@ chrome.webNavigation.onBeforeNavigate.addListener((d) => {
   if (PDF_URL_RE.test(d.url)) redirectToViewer(d.tabId, d.url);
 });
 
-// 網址沒有 .pdf 結尾、但回應標頭是 application/pdf 的情況
 chrome.webRequest.onHeadersReceived.addListener((d) => {
   if (d.type !== 'main_frame' || d.statusCode >= 400) return;
   if (PDF_URL_RE.test(d.url) || d.url.includes(NATIVE_FLAG)) return;
@@ -152,5 +544,10 @@ chrome.webRequest.onHeadersReceived.addListener((d) => {
 chrome.runtime.onInstalled.addListener(async (details) => {
   const { settings } = await chrome.storage.local.get('settings');
   if (!settings) await chrome.storage.local.set({ settings: CK.DEFAULTS });
+  chrome.alarms.create('camkuma-auto-sync', { periodInMinutes: 15 });
   if (details.reason === 'install') chrome.runtime.openOptionsPage();
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  chrome.alarms.create('camkuma-auto-sync', { periodInMinutes: 15 });
 });

@@ -1,14 +1,21 @@
 const $ = (id) => document.getElementById(id);
 let hostname = '';
+let activeTabId = null;
 
 (async () => {
   const s = await CK.getSettings();
   $('enabled').checked = s.enabled;
+  $('highlightUnknown').checked = s.highlightUnknown;
   $('autoPlay').checked = s.autoPlay;
+  $('ytEnabled').checked = s.ytEnabled;
+  if (s.syncMode === 'none') $('syncBtn').hidden = true;
 
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (tab && tab.url && /^https?:/.test(tab.url)) hostname = new URL(tab.url).hostname;
+    if (tab) {
+      activeTabId = tab.id;
+      if (tab.url && /^https?:/.test(tab.url)) hostname = new URL(tab.url).hostname;
+    }
   } catch (e) {}
   if (hostname) {
     $('host').textContent = hostname;
@@ -22,12 +29,33 @@ let hostname = '';
 })();
 
 $('enabled').onchange = (e) => CK.setSettings({ enabled: e.target.checked });
+$('highlightUnknown').onchange = (e) => CK.setSettings({ highlightUnknown: e.target.checked });
 $('autoPlay').onchange = (e) => CK.setSettings({ autoPlay: e.target.checked });
+$('ytEnabled').onchange = (e) => CK.setSettings({ ytEnabled: e.target.checked });
 $('site').onchange = async (e) => {
   const s = await CK.getSettings();
   const set = new Set(s.disabledHosts);
   if (e.target.checked) set.delete(hostname); else set.add(hostname);
   CK.setSettings({ disabledHosts: [...set] });
+};
+
+$('markKnown').onclick = async () => {
+  if (!activeTabId) return;
+  try { await chrome.tabs.sendMessage(activeTabId, { type: 'camkumaCommand', cmd: 'markPageBlueKnown' }); } catch (e) {}
+  window.close();
+};
+$('explode').onclick = async () => {
+  if (!activeTabId) return;
+  try { await chrome.tabs.sendMessage(activeTabId, { type: 'camkumaCommand', cmd: 'explodeAtCursor' }); } catch (e) {}
+  window.close();
+};
+
+$('syncBtn').onclick = () => {
+  $('status').textContent = '同步中…';
+  chrome.runtime.sendMessage({ type: 'syncAction', action: 'merge' }, (r) => {
+    $('status').textContent = r && r.error ? ('同步失敗：' + r.error) : (r && r.message) || '同步完成';
+    chrome.storage.local.get('vocab', (d) => { $('count').textContent = Object.keys(d.vocab || {}).length; });
+  });
 };
 
 const openDash = (hash) => {

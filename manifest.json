@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "CamKuma – 劍橋發音閱讀助手",
-  "version": "0.1.0",
-  "description": "點選網頁或 PDF 中的單字，即時顯示劍橋字典的發音、釋義與翻譯，並建立個人生字本。靈感來自 LingKuma。",
+  "version": "0.2.0",
+  "description": "點選網頁、PDF 或 YouTube 字幕中的單字，自動藍黃標示生熟字，即時顯示劍橋字典發音與釋義、AI 句子解析與多裝置同步。",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -25,7 +25,8 @@
     "unlimitedStorage",
     "offscreen",
     "webNavigation",
-    "webRequest"
+    "webRequest",
+    "alarms"
   ],
   "host_permissions": ["<all_urls>"],
   "content_scripts": [
@@ -34,6 +35,18 @@
       "js": ["lib/common.js", "content/core.js"],
       "all_frames": true,
       "run_at": "document_idle"
+    },
+    {
+      "matches": ["*://*.youtube.com/*", "*://*.youtube-nocookie.com/*"],
+      "js": ["content/youtube.js"],
+      "all_frames": false,
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["content/yt-injected.js"],
+      "matches": ["*://*.youtube.com/*", "*://*.youtube-nocookie.com/*"]
     }
   ],
   "content_security_policy": {

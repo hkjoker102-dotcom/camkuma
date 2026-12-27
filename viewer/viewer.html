@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="camkuma-pdf">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,9 +8,9 @@
   <link rel="stylesheet" href="viewer.css">
 </head>
 <body>
-  <header id="toolbar">
+  <header id="toolbar" data-camkuma-ignore="1">
     <div class="grp">
-      <a class="logo" id="home" title="開啟 CamKuma 控制台（書庫 / 單字本）" href="#">🐻 CamKuma</a>
+      <a class="logo" id="home" title="開啟 CamKuma 控制台（書庫 / 單字本 / AI / 同步）" href="#">🐻 CamKuma</a>
       <span id="title" class="title">載入中…</span>
     </div>
     <div class="grp">
@@ -25,14 +25,16 @@
       <button id="fit" title="符合寬度">符合寬度</button>
     </div>
     <div class="grp">
+      <button id="markKnown" title="將目前顯示頁面的藍字標記為已學會 ✓">✓ 藍字已讀</button>
+      <button id="explodeBtn" title="單詞爆炸 (Alt+E)">💥 爆炸</button>
       <button id="save" hidden title="把這份 PDF 存進 CamKuma 書庫">存入書庫</button>
       <label class="btn" title="匯入本機 PDF"><input id="file" type="file" accept="application/pdf,.pdf" hidden>匯入 PDF</label>
       <a id="native" class="btn" hidden title="改用 Chrome 內建 PDF 檢視器開啟（無法查字）">Chrome 原生檢視</a>
     </div>
   </header>
-  <div id="notice" hidden></div>
+  <div id="notice" data-camkuma-ignore="1" hidden></div>
   <main id="viewer" tabindex="0"><div id="pages-box"></div></main>
-  <div id="drop" hidden>放開以匯入 PDF</div>
+  <div id="drop" data-camkuma-ignore="1" hidden>放開以匯入 PDF</div>
 
   <script src="../lib/common.js"></script>
   <script src="../lib/pdfdb.js"></script>

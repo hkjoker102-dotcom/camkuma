@@ -12,32 +12,33 @@
     <nav>
       <button data-tab="library" class="on">PDF 書庫</button>
       <button data-tab="vocab">單字本 <span id="vcount" class="badge">0</span></button>
+      <button data-tab="sync">同步</button>
       <button data-tab="settings">設定</button>
     </nav>
   </header>
 
   <main>
-    <!-- 書庫 -->
+    <!-- PDF 書庫 -->
     <section id="library" class="tab on">
       <div class="drop" id="dropzone">
         <p><b>匯入 PDF</b></p>
         <p class="muted">把 PDF 拖曳到這裡，或</p>
         <label class="primary"><input id="pdfInput" type="file" accept="application/pdf,.pdf" multiple hidden>選擇檔案</label>
-        <p class="muted small">檔案只會存放在你這台瀏覽器的 IndexedDB，不會上傳到任何地方。</p>
+        <p class="muted small">檔案只會存放在這台瀏覽器的 IndexedDB，不會上傳到外部伺服器。</p>
       </div>
       <div id="pdfList" class="cards"></div>
       <p id="pdfEmpty" class="muted center">書庫目前是空的。</p>
-      <p class="muted small center">提示：用 Chrome 直接開啟網路上或本機的 PDF 時，CamKuma 會自動改用它的閱讀器，在 PDF 內點字就能查詢。</p>
+      <p class="muted small center">提示：用 Chrome 直接開啟網路上或本機的 PDF 時，CamKuma 會自動改用內建閱讀器，未學單字會自動標藍，點字即可查詢劍橋發音。</p>
     </section>
 
     <!-- 單字本 -->
     <section id="vocab" class="tab">
       <div class="bar">
-        <input id="q" type="search" placeholder="搜尋單字、釋義、筆記…">
+        <input id="q" type="search" placeholder="搜尋單字、釋義、筆記、例句…">
         <select id="lvFilter">
           <option value="0">全部等級</option>
-          <option value="1">1 新字</option><option value="2">2</option><option value="3">3</option>
-          <option value="4">4</option><option value="5">✓ 已學會</option>
+          <option value="1">1 新字</option><option value="2">2 認識一點</option><option value="3">3 熟悉</option>
+          <option value="4">4 快學會了</option><option value="5">✓ 已學會</option>
         </select>
         <select id="sort">
           <option value="added">最近加入</option>
@@ -51,49 +52,166 @@
         <label class="btn"><input id="importJson" type="file" accept=".json,application/json" hidden>還原 JSON</label>
       </div>
       <table>
-        <thead><tr><th>單字</th><th>音標</th><th>中文釋義</th><th>例句</th><th>等級</th><th></th></tr></thead>
+        <thead><tr><th>單字</th><th>音標</th><th>中文釋義</th><th>例句 / 收藏例句 / 筆記</th><th>等級</th><th></th></tr></thead>
         <tbody id="vbody"></tbody>
       </table>
       <p id="vmore" class="muted center" hidden></p>
     </section>
 
+    <!-- 多裝置同步 -->
+    <section id="sync" class="tab">
+      <div class="panel">
+        <h2>多裝置同步（WebDAV / 自架同步伺服器）</h2>
+        <p class="muted small">參考 LingKuma 同步設計，支援透過 <b>堅果雲 / Nextcloud / NAS WebDAV</b> 免費多裝置合併同步，或連接自架的 LingKuma Docker 同步伺服器。</p>
+
+        <label class="field">同步方式
+          <select id="syncMode">
+            <option value="none">停用雲端同步（僅本機）</option>
+            <option value="webdav">WebDAV 同步（堅果雲 / Nextcloud / Alist / NAS）</option>
+            <option value="server">自架同步伺服器（LingKuma Server API）</option>
+          </select>
+        </label>
+
+        <div id="webdavBox" class="subbox" hidden>
+          <h3>WebDAV 設定</h3>
+          <label class="field">WebDAV 目錄網址
+            <input id="webdavUrl" type="url" placeholder="https://dav.jianguoyun.com/dav/CamKuma/">
+          </label>
+          <div class="grid2">
+            <label class="field">帳號
+              <input id="webdavUser" type="text" placeholder="your@email.com">
+            </label>
+            <label class="field">應用程式密碼
+              <input id="webdavPass" type="password" placeholder="WebDAV 專用密碼">
+            </label>
+          </div>
+          <label class="field">同步檔案名稱
+            <input id="webdavFile" type="text" placeholder="camkuma-sync.json">
+          </label>
+        </div>
+
+        <div id="serverBox" class="subbox" hidden>
+          <h3>自架同步伺服器設定</h3>
+          <label class="field">伺服器網址
+            <input id="syncServerUrl" type="url" placeholder="https://sync.example.com">
+          </label>
+          <div class="grid2">
+            <label class="field">帳號
+              <input id="srvUser" type="text" placeholder="username">
+            </label>
+            <label class="field">密碼（登入／註冊用，不會明文儲存）
+              <input id="srvPass" type="password" placeholder="password">
+            </label>
+          </div>
+          <label class="field">Email（僅註冊新帳號時需要）
+            <input id="srvEmail" type="email" placeholder="optional@example.com">
+          </label>
+          <div class="row">
+            <button type="button" id="srvLogin">登入伺服器</button>
+            <button type="button" id="srvRegister">註冊帳號</button>
+            <span id="srvAuthInfo" class="muted small"></span>
+          </div>
+        </div>
+
+        <div class="subbox">
+          <label class="sw"><input type="checkbox" id="syncAuto"> 新增或修改單字後自動在背景合併同步（每 15 分鐘亦會檢查一次）</label>
+          <label class="sw"><input type="checkbox" id="syncSettings"> 同步一般設定（不含 API Key 與密碼）</label>
+        </div>
+
+        <div class="row wrap">
+          <button type="button" id="syncTest">🔌 測試連線</button>
+          <button type="button" id="syncMerge" class="primary">🔄 智慧雙向合併同步</button>
+          <button type="button" id="syncPush">⬆️ 上傳覆蓋雲端</button>
+          <button type="button" id="syncPull">⬇️ 下載覆蓋本地</button>
+          <button type="button" id="syncBackup">♻️ 僅上傳時間戳備份（WebDAV）</button>
+        </div>
+        <p id="syncStatus" class="status-msg"></p>
+      </div>
+    </section>
+
     <!-- 設定 -->
     <section id="settings" class="tab">
       <form id="form">
-        <label class="sw"><input type="checkbox" name="enabled"> 啟用點擊查字（全域）</label>
-        <label class="sw"><input type="checkbox" name="autoPlay"> 點字後自動播放劍橋發音</label>
-        <label>偏好口音
-          <select name="accent"><option value="us">美式 US</option><option value="uk">英式 UK</option></select>
-        </label>
-        <label>劍橋雙語字典
-          <select name="dictLang"><option value="traditional">英漢（繁體）</option><option value="simplified">英漢（簡體）</option></select>
-        </label>
-        <label>句子翻譯語言
-          <select name="transLang">
-            <option value="zh-TW">繁體中文</option><option value="zh-CN">簡體中文</option>
-            <option value="ja">日本語</option><option value="ko">한국어</option><option value="en">English</option>
-          </select>
-        </label>
-        <label class="sw"><input type="checkbox" name="autoAdd"> 點字時自動加入單字本</label>
-        <label class="sw"><input type="checkbox" name="highlight"> 在頁面與 PDF 上標示單字本中的生字</label>
-        <label class="sw"><input type="checkbox" name="autoOpenPdf"> 用 Chrome 開啟 PDF 時，自動改用 CamKuma 閱讀器</label>
-        <label>停用的網站（每行一個網域）
-          <textarea name="disabledHosts" rows="4" placeholder="example.com"></textarea>
-        </label>
-        <div class="row">
-          <button type="button" id="clearCache">清除劍橋字典快取</button>
-          <span id="saved" class="muted"></span>
+        <div class="panel">
+          <h2>閱讀與顏色標示</h2>
+          <label class="sw"><input type="checkbox" name="enabled"> 啟用點擊查字（全域）</label>
+          <label class="sw"><input type="checkbox" name="highlight"> 啟用單字顏色標示系統</label>
+          <label class="sw"><input type="checkbox" name="highlightUnknown"> 自動將頁面上未收錄的英文單字標示為藍色（不需先點擊）</label>
+          <label class="sw"><input type="checkbox" name="highlightSkipUi"> 略過網頁導覽列／按鈕上的藍色標示，保持版面整潔</label>
+          <label class="sw"><input type="checkbox" name="showFloatingBar"> 顯示頁面右側浮動快捷膠囊（切換標示／一鍵已讀／單詞爆炸）</label>
+          <label class="sw"><input type="checkbox" name="autoAdd"> 點字查詢時自動加入單字本（設為黃色新字）</label>
+          <label class="sw"><input type="checkbox" name="autoPlay"> 點字後自動播放劍橋發音</label>
+          <label class="sw"><input type="checkbox" name="autoOpenPdf"> 用 Chrome 開啟 PDF 時，自動改用 CamKuma 閱讀器</label>
+
+          <div class="grid3">
+            <label>偏好口音
+              <select name="accent"><option value="us">美式 US</option><option value="uk">英式 UK</option></select>
+            </label>
+            <label>劍橋雙語字典
+              <select name="dictLang"><option value="traditional">英漢（繁體）</option><option value="simplified">英漢（簡體）</option></select>
+            </label>
+            <label>句子翻譯語言
+              <select name="transLang">
+                <option value="zh-TW">繁體中文</option><option value="zh-CN">簡體中文</option>
+                <option value="ja">日本語</option><option value="ko">한국어</option><option value="en">English</option>
+              </select>
+            </label>
+          </div>
+          <label>停用的網站（每行一個網域）
+            <textarea name="disabledHosts" rows="3" placeholder="example.com"></textarea>
+          </label>
+        </div>
+
+        <div class="panel">
+          <h2>🧠 AI 解析設定（OpenAI 相容 API）</h2>
+          <p class="muted small">支援 OpenAI、DeepSeek、OpenRouter、Gemini OpenAI 相容端點或本地 Ollama（例如 <code>http://localhost:11434/v1/chat/completions</code>）。</p>
+          <label>API Base URL
+            <input type="url" name="aiBaseUrl" placeholder="https://api.openai.com/v1/chat/completions">
+          </label>
+          <div class="grid2">
+            <label>API Key
+              <input type="password" name="aiApiKey" placeholder="sk-...">
+            </label>
+            <label>模型名稱 (Model)
+              <input type="text" name="aiModel" placeholder="gpt-4o-mini">
+            </label>
+          </div>
+          <label class="sw"><input type="checkbox" name="aiAutoNote"> 點字查詢時自動附帶 AI 語境推薦筆記</label>
+          <label>自訂 AI 語境簡析提示詞（選填，支援 <code>{word}</code> <code>{sentence}</code>）
+            <textarea name="aiPromptNote" rows="2" placeholder="留空使用預設提示詞"></textarea>
+          </label>
+          <label>自訂 AI 句子深度解析提示詞（選填，支援 <code>{word}</code> <code>{sentence}</code>）
+            <textarea name="aiPromptAnalysis" rows="2" placeholder="留空使用預設提示詞"></textarea>
+          </label>
+          <div class="row">
+            <button type="button" id="testAi">🧪 測試 AI 連線</button>
+            <span id="aiTestResult" class="muted small"></span>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2>🎬 YouTube 字幕增強</h2>
+          <label class="sw"><input type="checkbox" name="ytEnabled"> 在 YouTube 影片顯示可點字查劍橋發音的互動字幕條</label>
+          <label class="sw"><input type="checkbox" name="ytAutoPause"> 點擊字幕單字時自動暫停影片</label>
+          <label class="sw"><input type="checkbox" name="ytShowBilingual"> 顯示雙語中文翻譯</label>
+          <label class="sw"><input type="checkbox" name="ytHideNative"> 隱藏 YouTube 原生重疊字幕</label>
+          <label class="sw"><input type="checkbox" name="ytAiRepair"> 自動使用 AI 修復無標點的英文字幕（需填 API Key）</label>
+          <label>字幕字體大小 (px)
+            <input type="number" name="ytFontSize" min="14" max="38" style="max-width:120px;">
+          </label>
+        </div>
+
+        <div class="panel">
+          <h2>🔗 自訂外部字典按鈕</h2>
+          <p class="muted small">每行一筆，格式為 <code>按鈕名稱|網址模板</code>（使用 <code>{word}</code> 代表單字）。</p>
+          <textarea id="extBtns" rows="3" placeholder="Cambridge|https://dictionary.cambridge.org/dictionary/english-chinese-traditional/{word}"></textarea>
+          <div class="row" style="margin-top:8px;">
+            <button type="button" id="clearCache">清除劍橋字典快取</button>
+            <button type="button" id="clearVocab" class="danger">清空本機單字本</button>
+            <span id="saved" class="muted"></span>
+          </div>
         </div>
       </form>
-      <div class="help">
-        <h3>使用方式</h3>
-        <ul>
-          <li>在任何網頁或 PDF 上<b>點一下單字</b>：顯示劍橋字典的發音（英/美）、音標、釋義，並自動播放發音。</li>
-          <li><b>拖曳選取</b>一句話：顯示翻譯。<b>Alt + 點擊</b>：連結或按鈕上的文字也能查。</li>
-          <li>被標示的字：藍色＝新字，黃色＝學習中；標為 ✓ 後不再標示。</li>
-          <li>讀取本機 PDF 需在 chrome://extensions 開啟「允許存取檔案網址」；或直接用「匯入 PDF」。</li>
-        </ul>
-      </div>
     </section>
   </main>
 
