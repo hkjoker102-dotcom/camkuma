@@ -21,6 +21,9 @@
    - 字幕上的單字自動藍黃標示，點擊單字自動暫停影片並查劍橋發音；支援 `R` 單句重播、`J` / `L` 上下句、及 **✨ AI 修復無標點字幕**。
 6. **多裝置同步**：
    - 支援 **WebDAV**（堅果雲、Nextcloud、Alist、NAS）與 **自架同步伺服器（相容 LingKuma Server API）**，含時間戳合併與刪除紀錄同步，並可啟用背景自動同步。
+7. **🎯 LingQ 式複習練習系統**：
+   - **依範圍回溫**：支援練習「**個別頁數／當前網頁**」、「**個別書本（匯入的 PDF 或特定網頁與指定頁碼範圍）**」，或「**所有看過但未完全學會的單字（1–4 級）**」，亦可選擇納入指定頁面尚未收藏的藍字。
+   - **四種題型**：**🃏 閃卡回想**（`Space` 翻面 + `` ` ``/1–5 快捷評分）、**🎯 四選一釋義**（`1`–`4` 快選）、**🎧 聽力拼寫**（自動播放劍橋 UK/US 真人發音）與 **✍️ 例句填空**（或混合模式），答對自動記錄複習次數與提升熟悉度。
 
 ## 安裝
 1. 開啟 `chrome://extensions`，打開右上角「開發人員模式」。
@@ -35,8 +38,8 @@ offscreen/             解析劍橋頁面與播放劍橋發音音檔
 content/core.js        自動藍黃標示、點字卡片、AI 追問視窗、單詞爆炸、浮動膠囊
 content/youtube.js     YouTube 互動雙語字幕條、時間軸清單與 AI 標點修復
 content/yt-injected.js 注入頁面主環境攔截 YouTube timedtext 與軌道資訊
-viewer/                pdf.js 閱讀器（URL / 書庫）
-dashboard/             PDF 書庫、單字本（匯出 CSV/Anki/JSON）、多裝置同步、設定
-popup/                 工具列快速開關與一鍵同步
+viewer/                pdf.js 閱讀器（URL / 書庫 / 本頁與本書複習入口）
+dashboard/             PDF 書庫、單字本、LingQ 式複習練習（review.js）、多裝置同步、設定
+popup/                 工具列快速開關、複習入口與一鍵同步
 lib/                   common.js、sync.js、pdfdb.js、cambridge-parse.js、pdfjs/
 ```

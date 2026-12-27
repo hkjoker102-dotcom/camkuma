@@ -240,6 +240,59 @@ $('zoomOut').onclick = () => setScale(scale / 1.15, false);
 $('fit').onclick = () => setScale(fitScale(), true);
 $('markKnown').onclick = () => window.__camkuma && window.__camkuma.markPageBlueKnown();
 $('explodeBtn').onclick = () => window.__camkuma && window.__camkuma.explodeAtCursor();
+
+async function extractPdfPageWords(pageNum) {
+  if (!pdf || pageNum < 1 || pageNum > pdf.numPages) return [];
+  const p = await pdf.getPage(pageNum);
+  const tc = await p.getTextContent();
+  const text = (tc.items || []).map((it) => (it.str || '') + (it.hasEOL ? '\n' : ' ')).join('');
+  const sents = text.split(/(?<=[.!?])\s+|\n+/).map((s) => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const out = [];
+  const seen = new Set();
+  const re = /[A-Za-z]+(?:['’\-][A-Za-z]+)*/g;
+  for (const s of sents) {
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(s))) {
+      const raw = m[0];
+      if (!CK.isTargetWord(raw)) continue;
+      const key = CK.normalizeWord(raw);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push({ word: key, raw, sentence: s.slice(0, 260) });
+      if (out.length >= 250) return out;
+    }
+  }
+  return out;
+}
+
+function pdfSourceKey() {
+  if (libId) return 'pdf:' + libId;
+  if (srcUrl) return 'pdfurl:' + srcUrl.split('#')[0];
+  return location.origin + location.pathname;
+}
+
+async function openPdfReview(scope) {
+  if (!pdf) return;
+  const pg = currentPage();
+  const pageWords = await extractPdfPageWords(pg);
+  await chrome.runtime.sendMessage({
+    type: 'openReview',
+    seed: {
+      scope,
+      bookId: libId || '',
+      srcKey: pdfSourceKey(),
+      src: location.href,
+      title: (meta && meta.name) || ($('title') && $('title').textContent) || 'PDF',
+      page: pg,
+      totalPages: pdf.numPages,
+      pageWords
+    }
+  });
+}
+
+$('reviewPage').onclick = () => openPdfReview('page');
+$('reviewBook').onclick = () => openPdfReview('book');
 window.addEventListener('resize', () => { if (pdf && fitMode) setScale(fitScale(), true); });
 viewerEl.addEventListener('wheel', (e) => {
   if (!e.ctrlKey || !pdf) return;

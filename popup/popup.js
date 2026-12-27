@@ -57,6 +57,21 @@ $('explode').onclick = async () => {
   try { await chrome.tabs.sendMessage(activeTabId, { type: 'camkumaCommand', cmd: 'explodeAtCursor' }); } catch (e) {}
   window.close();
 };
+$('reviewPage').onclick = async () => {
+  let sent = false;
+  if (activeTabId) {
+    try {
+      await chrome.tabs.sendMessage(activeTabId, { type: 'camkumaCommand', cmd: 'openReviewPage' });
+      sent = true;
+    } catch (e) {}
+  }
+  if (!sent) await chrome.runtime.sendMessage({ type: 'openReview', seed: { scope: 'unlearned' } });
+  window.close();
+};
+$('reviewAll').onclick = async () => {
+  await chrome.runtime.sendMessage({ type: 'openReview', seed: { scope: 'unlearned' } });
+  window.close();
+};
 
 $('syncBtn').onclick = () => {
   $('status').textContent = '同步中…';

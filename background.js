@@ -71,15 +71,40 @@ function withVocab(fn, options = {}) {
   return p;
 }
 
+function mergeWordSource(cur, patch, now) {
+  if (!patch || (!patch.srcKey && !patch.src)) return;
+  const srcUrl = patch.src || cur.src || '';
+  const srcKey = patch.srcKey || (srcUrl ? srcUrl.split('#')[0] : '');
+  if (!srcKey && !srcUrl) return;
+  const page = Number(patch.page) > 0 ? Number(patch.page) : 0;
+  const list = Array.isArray(cur.sources) ? cur.sources.slice() : [];
+  const tag = srcKey + ':' + (page || '');
+  const idx = list.findIndex((s) => s && (String(s.key || '') + ':' + (s.page || '')) === tag);
+  const item = {
+    key: srcKey,
+    title: patch.title || (idx >= 0 ? list[idx].title : '') || cur.title || '',
+    url: srcUrl || (idx >= 0 ? list[idx].url : ''),
+    seenAt: now
+  };
+  if (page > 0) item.page = page;
+  if (idx >= 0) list.splice(idx, 1);
+  list.unshift(item);
+  cur.sources = list.slice(0, 20);
+  if (srcKey) cur.srcKey = srcKey;
+  if (page > 0) cur.page = page;
+}
+
 function vocabSave(word, patch) {
   const key = CK.normalizeWord(word);
   if (!key) return Promise.resolve(null);
   return withVocab((vocab, deletedVocab) => {
     const now = Date.now();
-    const cur = vocab[key] || { word: key, level: 1, added: now };
+    const cur = vocab[key] ? Object.assign({}, vocab[key]) : { word: key, level: 1, added: now };
     const nextT = Math.max(now, Number(cur.updated || cur.added || 0) + 1);
     delete deletedVocab[key];
-    vocab[key] = Object.assign(cur, patch, { word: key, updated: nextT });
+    const p = Object.assign({}, patch);
+    mergeWordSource(cur, p, now);
+    vocab[key] = Object.assign(cur, p, { word: key, updated: nextT });
     return vocab[key];
   });
 }
@@ -89,9 +114,10 @@ function vocabAddExample(word, example) {
   if (!key || !example || !example.sentence) return Promise.resolve(null);
   return withVocab((vocab, deletedVocab) => {
     const now = Date.now();
-    const cur = vocab[key] || { word: key, level: 1, added: now };
+    const cur = vocab[key] ? Object.assign({}, vocab[key]) : { word: key, level: 1, added: now };
     const nextT = Math.max(now, Number(cur.updated || cur.added || 0) + 1);
     delete deletedVocab[key];
+    mergeWordSource(cur, example, now);
     const list = Array.isArray(cur.examples) ? cur.examples.slice() : [];
     if (!list.some((x) => x.sentence === example.sentence)) {
       list.unshift({
@@ -120,13 +146,40 @@ function vocabBatchLevel(words, level, extra) {
       if (!key) continue;
       prev[key] = vocab[key] ? Object.assign({}, vocab[key]) : null;
       delete deletedVocab[key];
-      const cur = vocab[key] || { word: key, added: now, src: (extra && extra.src) || '', title: (extra && extra.title) || '' };
+      const cur = vocab[key] ? Object.assign({}, vocab[key]) : { word: key, added: now, src: (extra && extra.src) || '', title: (extra && extra.title) || '' };
+      if (extra) mergeWordSource(cur, extra, now);
       cur.level = lv;
       cur.updated = Math.max(now, Number(cur.updated || cur.added || 0) + 1);
       vocab[key] = cur;
       changed++;
     }
     return { changed, prev };
+  });
+}
+
+function vocabReviewResult(word, opts) {
+  const key = CK.normalizeWord(word);
+  if (!key) return Promise.resolve(null);
+  const o = opts || {};
+  return withVocab((vocab, deletedVocab) => {
+    const now = Date.now();
+    const cur = vocab[key] ? Object.assign({}, vocab[key]) : { word: key, level: 1, added: now };
+    delete deletedVocab[key];
+    cur.reviewCount = Number(cur.reviewCount || 0) + 1;
+    if (o.correct === true) cur.correctStreak = Number(cur.correctStreak || 0) + 1;
+    else if (o.correct === false) cur.correctStreak = 0;
+    cur.lastReviewed = now;
+    if (o.level !== undefined && o.level !== null && Number.isFinite(Number(o.level))) {
+      cur.level = Number(o.level);
+    }
+    if (!cur.ipa && o.ipa) cur.ipa = o.ipa;
+    if (!cur.trans && o.trans) cur.trans = o.trans;
+    if (!cur.pos && o.pos) cur.pos = o.pos;
+    if (!cur.sentence && o.sentence) cur.sentence = o.sentence;
+    mergeWordSource(cur, o, now);
+    cur.updated = Math.max(now, Number(cur.updated || cur.added || 0) + 1);
+    vocab[key] = cur;
+    return cur;
   });
 }
 
@@ -439,6 +492,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'vocabSave': return vocabSave(msg.word, msg.patch || {});
       case 'vocabAddExample': return vocabAddExample(msg.word, msg.example);
       case 'vocabBatchLevel': return vocabBatchLevel(msg.words, msg.level, msg.extra);
+      case 'vocabReviewResult': return vocabReviewResult(msg.word, msg.result || msg);
       case 'vocabRestoreSnapshot': return vocabRestoreSnapshot(msg.prev);
       case 'vocabDelete': return vocabDelete(msg.word);
       case 'vocabImport': return vocabImport(msg.items || [], !!msg.overwrite);
@@ -491,6 +545,28 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'openDashboard': {
         const url = chrome.runtime.getURL('dashboard/dashboard.html') + (msg.hash ? '#' + msg.hash : '');
         await chrome.tabs.create({ url });
+        return { ok: true };
+      }
+      case 'openReview': {
+        const base = chrome.runtime.getURL('dashboard/dashboard.html');
+        const url = base + '#review';
+        const allTabs = await chrome.tabs.query({});
+        const matches = allTabs
+          .filter((t) => t.url && t.url.startsWith(base))
+          .sort((a, b) => ((b.url === url ? 1 : 0) - (a.url === url ? 1 : 0))
+            || ((b.lastAccessed || 0) - (a.lastAccessed || 0))
+            || ((b.id || 0) - (a.id || 0)));
+        const existingTab = matches[0] || null;
+        const seed = Object.assign({ createdAt: Date.now() }, msg.seed || {});
+        if (existingTab) seed.targetTabId = existingTab.id;
+        await chrome.storage.local.set({ reviewSeed: seed });
+        if (existingTab) {
+          await chrome.tabs.update(existingTab.id, { url, active: true });
+          if (existingTab.windowId >= 0) await chrome.windows.update(existingTab.windowId, { focused: true }).catch(() => {});
+          chrome.runtime.sendMessage({ cmd: 'loadReviewSeed', targetTabId: existingTab.id }).catch(() => {});
+        } else {
+          await chrome.tabs.create({ url });
+        }
         return { ok: true };
       }
       case 'ytFetchText': {

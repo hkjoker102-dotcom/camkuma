@@ -12,6 +12,7 @@
     <nav>
       <button data-tab="library" class="on">PDF 書庫</button>
       <button data-tab="vocab">單字本 <span id="vcount" class="badge">0</span></button>
+      <button data-tab="review">🎯 複習練習</button>
       <button data-tab="sync">同步</button>
       <button data-tab="settings">設定</button>
     </nav>
@@ -57,6 +58,121 @@
         <tbody id="vbody"></tbody>
       </table>
       <p id="vmore" class="muted center" hidden></p>
+    </section>
+
+    <!-- 複習練習 -->
+    <section id="review" class="tab">
+      <div id="rvSetup" class="panel">
+        <div class="row wrap" style="justify-content:space-between;">
+          <div>
+            <h2>🎯 單字複習與練習</h2>
+            <p class="muted small">參考 LingQ 複習系統，依目前頁數、特定書本／網頁來源，或所有看過但未完全學會的單字（等級 1–4）進行回溫練習。</p>
+          </div>
+          <div class="rv-acc-bar">
+            <span class="muted small">練習發音：</span>
+            <button type="button" id="rvAccentUs" data-acc="us">🇺🇸 US</button>
+            <button type="button" id="rvAccentUk" data-acc="uk">🇬🇧 UK</button>
+          </div>
+        </div>
+
+        <div id="rvSeedNote" class="rv-seed" hidden>
+          <span id="rvSeedText"></span>
+          <button type="button" id="rvClearSeed">清除鎖定</button>
+        </div>
+
+        <div class="grid2">
+          <label class="field">複習範圍
+            <select id="rvScope">
+              <option value="unlearned">所有看過但未完全學會 (1–4)</option>
+              <option value="source">特定書本／網頁來源</option>
+              <option value="page">個別頁數／本頁單字</option>
+              <option value="all">全部已收藏單字（依下列等級）</option>
+            </select>
+          </label>
+          <label class="field" id="rvSourceRow" hidden>書本／網頁來源
+            <select id="rvSource"></select>
+          </label>
+        </div>
+
+        <div id="rvPageRow" hidden>
+          <label class="field">指定頁數／頁碼範圍（選填）
+            <input id="rvPageInput" type="text" placeholder="例如：2 或 1-5 或 2,4">
+          </label>
+          <p id="rvPageHint" class="muted small" style="margin:-4px 0 8px;"></p>
+        </div>
+
+        <div id="rvLevels" class="rv-levels">
+          <span class="muted small">包含熟悉度：</span>
+          <label class="rv-lv-chk"><input type="checkbox" value="1" checked> 1 新詞</label>
+          <label class="rv-lv-chk"><input type="checkbox" value="2" checked> 2 認識</label>
+          <label class="rv-lv-chk"><input type="checkbox" value="3" checked> 3 熟悉</label>
+          <label class="rv-lv-chk"><input type="checkbox" value="4" checked> 4 接近掌握</label>
+          <label class="rv-lv-chk"><input type="checkbox" value="5"> 5 ✓ 已學會</label>
+          <label class="rv-lv-chk" style="margin-left:auto;"><input id="rvIncludeBlue" type="checkbox"> 包含本頁／指定頁碼未收藏藍字</label>
+        </div>
+
+        <div class="rv-grid3">
+          <label class="field">練習模式
+            <select id="rvMode">
+              <option value="mix">🔄 混合練習（閃卡 / 選擇 / 聽寫 / 填空）</option>
+              <option value="flash">🃏 閃卡回想 (Flashcards)</option>
+              <option value="mc">🎯 四選一釋義 (Multiple Choice)</option>
+              <option value="listen">🎧 聽力拼寫 (Dictation)</option>
+              <option value="cloze">✍️ 例句填空 (Cloze)</option>
+            </select>
+          </label>
+          <label class="field">每輪題數
+            <select id="rvLimit">
+              <option value="10">10 題</option>
+              <option value="20" selected>20 題</option>
+              <option value="30">30 題</option>
+              <option value="50">50 題</option>
+              <option value="all">全部符合</option>
+            </select>
+          </label>
+          <label class="field">出題排序
+            <select id="rvOrder">
+              <option value="due">優先不熟與少複習</option>
+              <option value="recent">最近看過優先</option>
+              <option value="shuffle">隨機洗牌</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="rv-chk">
+          <input type="checkbox" id="rvAutoLevel" checked> 答對時自動提升熟悉度 +1（最高至 5 ✓ 已學會）
+        </label>
+
+        <div class="row wrap" style="margin-top:14px;justify-content:space-between;">
+          <span id="rvMatchInfo" class="muted">符合條件：計算中…</span>
+          <button type="button" id="rvStartBtn" class="primary">🚀 開始練習</button>
+        </div>
+
+        <div id="rvPreview" class="rv-preview"></div>
+      </div>
+
+      <div id="rvStage" class="panel" hidden>
+        <div class="rv-stage-top">
+          <b id="rvProgressText">1 / 10</b>
+          <div id="rvBar" class="rv-bar"><div id="rvBarFill"></div></div>
+          <span id="rvScopeBadge" class="rv-pill"></span>
+          <span id="rvModeBadge" class="rv-pill"></span>
+          <button type="button" id="rvQuitBtn">結束練習</button>
+        </div>
+        <div id="rvCardArea"></div>
+        <p id="rvKeyHint" class="muted small center" style="margin-top:12px;"></p>
+      </div>
+
+      <div id="rvSummary" class="panel" hidden>
+        <h2>🏁 本輪練習完成</h2>
+        <p id="rvSummaryStats" class="status-msg" style="font-size:15px;margin-bottom:12px;"></p>
+        <div id="rvSummaryList"></div>
+        <div class="rv-actions" style="margin-top:16px;">
+          <button type="button" id="rvRetryWrong" class="danger-soft" hidden>🔁 重練錯題</button>
+          <button type="button" id="rvRestartBtn" class="primary">🚀 再來一輪</button>
+          <button type="button" id="rvBackSetupBtn">⚙️ 返回設定範圍</button>
+        </div>
+      </div>
     </section>
 
     <!-- 多裝置同步 -->
@@ -218,6 +334,7 @@
 
   <script src="../lib/common.js"></script>
   <script src="../lib/pdfdb.js"></script>
+  <script src="review.js"></script>
   <script src="dashboard.js"></script>
 </body>
 </html>

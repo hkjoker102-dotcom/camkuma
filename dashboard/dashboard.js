@@ -18,9 +18,14 @@ function showTab(name) {
   document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.id === name));
   if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
+  if (name === 'review' && window.CamReview && window.CamReview.onTabOpen) window.CamReview.onTabOpen();
 }
 document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
-if (['library', 'vocab', 'sync', 'settings'].includes(location.hash.slice(1))) showTab(location.hash.slice(1));
+window.addEventListener('hashchange', () => {
+  const name = location.hash.slice(1);
+  if (['library', 'vocab', 'review', 'sync', 'settings'].includes(name)) showTab(name);
+});
+if (['library', 'vocab', 'review', 'sync', 'settings'].includes(location.hash.slice(1))) showTab(location.hash.slice(1));
 
 /* ---------------- PDF 書庫 ---------------- */
 const viewerBase = chrome.runtime.getURL('viewer/viewer.html');
@@ -37,6 +42,10 @@ async function renderLibrary() {
       h('div', { class: 'meta' }, '匯入於 ' + fmtDate(f.added)),
       h('div', { class: 'acts' },
         h('a', { href: `${viewerBase}?id=${f.id}`, target: '_blank' }, h('button', { class: 'open' }, '開啟閱讀')),
+        h('button', { onclick: () => {
+          showTab('review');
+          window.CamReview && window.CamReview.openForBook('pdf:' + f.id, f.id, f.name, f.pages || 0);
+        } }, '🎯 複習本書'),
         h('button', { class: 'rm', onclick: async () => {
           if (confirm(`確定要從書庫刪除「${f.name}」嗎？`)) { await PDFDB.remove(f.id); renderLibrary(); }
         } }, '刪除'))));

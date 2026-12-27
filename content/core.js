@@ -251,7 +251,8 @@
     lookup({
       text: w.word, part: w.part, rect,
       sentence: si.sentence,
-      sentenceRange: si.range
+      sentenceRange: si.range,
+      source: sourceContext(w.node)
     });
   }, true);
 
@@ -275,7 +276,7 @@
       if (e.target instanceof Element && e.target.closest('#camkuma-yt-bar, #camkuma-yt-drawer') && typeof videoPauseHook === 'function') {
         videoPauseHook('lookup');
       }
-      lookup({ text, rect, sentence, sentenceRange, isSelection: true });
+      lookup({ text, rect, sentence, sentenceRange, isSelection: true, source: sourceContext(range.startContainer) });
     }, 10);
   }, true);
 
@@ -525,6 +526,11 @@
       }, '💥'),
       h('button', {
         class: 'fbtn',
+        title: '複習練習：複習本頁／本書／未學會單字',
+        onclick: () => openReviewPage()
+      }, '🎯'),
+      h('button', {
+        class: 'fbtn',
         title: '開啟 CamKuma 控制台（書庫 / 單字本 / 同步 / AI）',
         onclick: () => send({ type: 'openDashboard' })
       }, '⚙')
@@ -539,7 +545,7 @@
       const move = (ev) => {
         if (Math.abs(ev.clientY - startY) > 6) dragging = true;
         if (dragging) {
-          const nb = Math.max(16, Math.min(window.innerHeight - 170, startBottom - (ev.clientY - startY)));
+          const nb = Math.max(16, Math.min(window.innerHeight - 210, startBottom - (ev.clientY - startY)));
           floatBar.style.bottom = nb + 'px';
         }
       };
@@ -606,6 +612,40 @@
     });
   }
 
+  /* ======================= 來源追蹤 (書本 / 頁碼 / 網址) ======================= */
+  function sourceContext(node) {
+    let el = null;
+    if (node) el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+    const pageEl = el && el.closest ? el.closest('.page[data-n]') : null;
+    let page = pageEl ? Number(pageEl.getAttribute('data-n') || 0) : 0;
+    const u = new URL(location.href);
+    let srcKey = location.origin + location.pathname;
+    if (u.pathname.endsWith('/viewer/viewer.html')) {
+      const bid = u.searchParams.get('id');
+      const psrc = u.searchParams.get('src');
+      if (bid) srcKey = 'pdf:' + bid;
+      else if (psrc) srcKey = 'pdfurl:' + psrc.split('#')[0];
+      if (!page) {
+        const pgInput = document.getElementById('page');
+        if (pgInput && Number(pgInput.value) > 0) page = Number(pgInput.value);
+      }
+    } else if (u.hostname.includes('youtube.com') && u.searchParams.get('v')) {
+      srcKey = 'yt:' + u.searchParams.get('v');
+    }
+    return {
+      src: location.href,
+      srcKey,
+      page: page > 0 ? page : 0,
+      title: document.title || srcKey
+    };
+  }
+
+  function srcFields(ctx) {
+    const o = { src: ctx.src, srcKey: ctx.srcKey, title: ctx.title };
+    if (ctx.page > 0) o.page = ctx.page;
+    return o;
+  }
+
   /* ======================= 查詢流程 ======================= */
   async function lookup(info) {
     const my = ++token;
@@ -618,6 +658,7 @@
     card = h('div', { class: 'card' });
     shadow.append(card);
     const sent = info.sentence || text;
+    const srcCtx = info.source || sourceContext((info.sentenceRange && info.sentenceRange.startContainer) || null);
     const view = {
       info, key, text, my, expanded: false, aiNote: '', aiNoteLoading: false,
       setLevel: async (level) => {
@@ -626,12 +667,12 @@
         const first = view.dict && view.dict.entries && view.dict.entries[0];
         const pron = first && (first[settings.accent] || first.us || first.uk);
         const s0 = first && first.senses && first.senses[0];
-        const extra = cur ? {} : {
-          sentence: sent, src: location.href, title: document.title,
+        const extra = cur ? srcFields(srcCtx) : Object.assign({
+          sentence: sent,
           ipa: (pron && pron.ipa) || '',
           trans: s0 ? (s0.trans || s0.def) : '',
           pos: (first && first.pos) || ''
-        };
+        }, srcFields(srcCtx));
         const e = await send({ type: 'vocabSave', word: key, patch: Object.assign({ level }, extra) });
         if (e && !e.error) { vocab[key] = e; scheduleHighlight(true); }
         renderCard(view, view.dict);
@@ -641,13 +682,16 @@
     renderCard(view, null);
     place(info.rect);
 
-    // 1) 自動加入生字本（若已存在則保留原本等級），並立即刷新頁面標示（藍 → 黃）
+    // 1) 自動加入生字本（若已存在則保留原本等級並更新出現來源），並立即刷新頁面標示（藍 → 黃）
     if (settings.autoAdd && !vocab[key]) {
-      const entry = await send({ type: 'vocabSave', word: key, patch: { level: 1, sentence: info.sentence || '', src: location.href, title: document.title } });
+      const entry = await send({ type: 'vocabSave', word: key, patch: Object.assign({ level: 1, sentence: info.sentence || '' }, srcFields(srcCtx)) });
       if (entry && !entry.error) {
         vocab[key] = entry;
         scheduleHighlight(true);
       }
+    } else if (vocab[key]) {
+      const touched = await send({ type: 'vocabSave', word: key, patch: srcFields(srcCtx) });
+      if (touched && !touched.error) vocab[key] = touched;
     }
     if (my !== token) return;
     renderCard(view, null);
@@ -689,7 +733,15 @@
       const pron = first.us || first.uk;
       const s0 = first.senses[0];
       if (vocab[key]) {
-        const updated = await send({ type: 'vocabSave', word: key, patch: { ipa: (pron && pron.ipa) || '', trans: s0 ? (s0.trans || s0.def) : '', pos: first.pos } });
+        const updated = await send({
+          type: 'vocabSave',
+          word: key,
+          patch: Object.assign({
+            ipa: (pron && pron.ipa) || vocab[key].ipa || '',
+            trans: (s0 ? (s0.trans || s0.def) : '') || vocab[key].trans || '',
+            pos: first.pos || vocab[key].pos || ''
+          }, srcFields(srcCtx))
+        });
         if (updated && !updated.error) vocab[key] = updated;
       }
       if (settings.autoPlay) playBest(dict);
@@ -1041,6 +1093,7 @@
     ensureHost();
     closeExplode();
     setSentenceHighlight(sentenceRange);
+    const srcCtx = sourceContext(sentenceRange && sentenceRange.startContainer);
     const items = extractTargetWordsFromSentence(sentence);
     const trBox = h('div', { class: 'tr', style: 'color:#b3261e;margin-top:4px;' }, '正在翻譯句子…');
     const grid = h('div', { class: 'exp-grid' });
@@ -1052,7 +1105,7 @@
       items.length ? h('button', {
         class: 'pill-btn',
         onclick: async () => {
-          const r = await send({ type: 'vocabBatchLevel', words: items.map((x) => x.key), level: 5, extra: { src: location.href, title: document.title } });
+          const r = await send({ type: 'vocabBatchLevel', words: items.map((x) => x.key), level: 5, extra: srcFields(srcCtx) });
           if (r && !r.error) {
             for (const x of items) vocab[x.key] = Object.assign(vocab[x.key] || { word: x.key }, { level: 5 });
             scheduleHighlight(true);
@@ -1092,14 +1145,15 @@
         h('div', { class: 'row', style: 'justify-content:space-between;' },
           h('span', {
             class: 'exp-w',
-            onclick: (e) => lookup({ text: it.raw, rect: e.target.getBoundingClientRect(), sentence, sentenceRange })
+            onclick: (e) => lookup({ text: it.raw, rect: e.target.getBoundingClientRect(), sentence, sentenceRange, source: srcCtx })
           }, it.raw),
           h('div', { class: 'row', style: 'gap:4px;' }, ipaEl, spkBtn)),
         trEl,
         lvRow);
       async function setItemLevel(lvVal) {
         const c = vocab[it.key];
-        const e = await send({ type: 'vocabSave', word: it.key, patch: Object.assign({ level: lvVal }, c ? {} : { sentence, src: location.href, title: document.title }) });
+        const base = c ? srcFields(srcCtx) : Object.assign({ sentence }, srcFields(srcCtx));
+        const e = await send({ type: 'vocabSave', word: it.key, patch: Object.assign({ level: lvVal }, base) });
         if (e && !e.error) { vocab[it.key] = e; scheduleHighlight(true); paintLevels(); }
       }
       function paintLevels() {
@@ -1152,7 +1206,8 @@
     }
     const list = [...currentBlueWords];
     if (!list.length) return showToast('目前畫面上沒有未標記的藍字');
-    const r = await send({ type: 'vocabBatchLevel', words: list, level: 5, extra: { src: location.href, title: document.title } });
+    const srcCtx = sourceContext(null);
+    const r = await send({ type: 'vocabBatchLevel', words: list, level: 5, extra: srcFields(srcCtx) });
     if (r && !r.error) {
       for (const w of list) vocab[w] = Object.assign(vocab[w] || { word: w }, { level: 5 });
       scheduleHighlight(true);
@@ -1163,6 +1218,55 @@
         scheduleHighlight(true);
       });
     }
+  }
+
+  /* ======================= 收集本頁單字並開啟複習 ======================= */
+  function collectPageWords() {
+    const out = [];
+    const seen = new Set();
+    if (!document.body) return out;
+    let root = document.body;
+    const pgInput = document.getElementById('page');
+    if (location.pathname.endsWith('/viewer/viewer.html') && pgInput && Number(pgInput.value) > 0) {
+      const pgEl = document.querySelector(`.page[data-n="${Number(pgInput.value)}"]`);
+      if (pgEl && pgEl.textContent.trim()) root = pgEl;
+    }
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = walker.nextNode())) {
+      if (shouldSkipNode(n, IS_YT)) continue;
+      const p = n.parentElement;
+      if (p && p.closest(UI_SKIP_SEL) && !p.closest('#camkuma-yt-bar, #camkuma-yt-drawer')) continue;
+      WORD_RE.lastIndex = 0;
+      let m;
+      while ((m = WORD_RE.exec(n.data))) {
+        const raw = m[0];
+        if (!CK.isTargetWord(raw)) continue;
+        const key = CK.normalizeWord(raw);
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        const si = sentenceInfoAround(n, m.index, m.index + raw.length);
+        out.push({ word: key, raw, sentence: (si && si.sentence) || '' });
+        if (out.length >= 250) return out;
+      }
+    }
+    return out;
+  }
+
+  async function openReviewPage() {
+    const srcCtx = sourceContext(null);
+    const pageWords = collectPageWords();
+    await send({
+      type: 'openReview',
+      seed: {
+        scope: 'page',
+        srcKey: srcCtx.srcKey,
+        src: srcCtx.src,
+        title: srcCtx.title,
+        page: srcCtx.page || 0,
+        pageWords
+      }
+    });
   }
 
   /* ======================= 自動顏色標示系統（CSS Custom Highlight API） ======================= */
@@ -1421,6 +1525,7 @@
     if (!msg || msg.type !== 'camkumaCommand') return;
     if (msg.cmd === 'markPageBlueKnown') { markPageBlueKnown().then(() => sendResponse({ ok: true })); return true; }
     if (msg.cmd === 'explodeAtCursor') { explodeAtCursor(); sendResponse({ ok: true }); }
+    if (msg.cmd === 'openReviewPage') { openReviewPage().then(() => sendResponse({ ok: true })); return true; }
   });
 
   window.__camkuma = {
@@ -1431,6 +1536,8 @@
     explodeAtCursor,
     openAiModal,
     markPageBlueKnown,
+    openReviewPage,
+    collectPageWords,
     setVideoPauseHook: (fn) => { videoPauseHook = fn; }
   };
 })();
